@@ -1,12 +1,15 @@
 from django.core.mail import send_mail
+from django.conf import settings  # Добавляем импорт глобальных настроек
 
 def sendmailmanager(email, username, password, client_name, system_url, proger):
     # Заголовок письма
     subject = f'Данные для входа в систему мониторинга для {client_name}'
     # Текст письма
     message = f'Учётную запись создал: {proger}\nЛогин: {username}\nПароль: {password}\nСсылка на систему мониторинга: {system_url}\nПисьмо отправлено автоматически.'
-    # Отправитель
-    from_email = 'y.kuftov@suntel-nn.ru'
+    
+    # Меняем жестко заданный email на значение из .env
+    from_email = settings.EMAIL_HOST_USER
+    
     # Получатель
     recipient_list = [email]
 
@@ -22,8 +25,10 @@ def sendmailclient(email, username, password, mon_system, system_url):
     elif mon_system == 'Fort monitor':
         message = message + 'Ссылки на мобильные версии:\nApp Store: https://apps.apple.com/ru/app/fort-monitor/id1445831699\nGoogle Play: https://play.google.com/store/apps/details?id=com.fort_telecom.fortmonitor\n'
     message = message + '\nПисьмо отправлено автоматически.\nТелефон для справок: 8 (831) 218-03-16'
-    # Отправитель
-    from_email = 'y.kuftov@suntel-nn.ru'
+    
+    # Меняем жестко заданный email на значение из .env
+    from_email = settings.EMAIL_HOST_USER
+    
     # Получатель
     recipient_list = [email]
 
