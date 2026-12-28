@@ -562,13 +562,19 @@ from .models import DevicesDiagnostics
 @login_required
 def print_diagnostic(request, diagnostic_id):
     """View для отображения печатной версии диагностики"""
-    obj = get_object_or_404(DevicesDiagnostics, id=diagnostic_id)
+    diagnostics = DevicesDiagnostics.objects.select_related(
+        'device__sys_mon', 'device__devices_brand', 'device__contragent', 'programmer',
+    )
+    obj = get_object_or_404(diagnostics, id=diagnostic_id)
     
     # Проверка прав доступа
     if not request.user.is_staff:
         return render(request, '403.html', status=403)
     
     # Подготовка данных для таблицы
+    system = obj.device.sys_mon
+    system_name = (system.mon_sys_name or '').strip() if system else ''
+    system_name = system_name or 'Не указана'
     diagnostic_data = []
     
     # Основная информация
@@ -576,6 +582,7 @@ def print_diagnostic(request, diagnostic_id):
     diagnostic_data.append(('Терминал', str(obj.device), ''))
     diagnostic_data.append(('Серийный номер', obj.device.device_serial if obj.device else '-', ''))
     diagnostic_data.append(('IMEI', obj.device.device_imei if obj.device and obj.device.device_imei else '-', ''))
+    diagnostic_data.append(('Система мониторинга', system_name, ''))
     diagnostic_data.append(('Клиент', obj.device.contragent.ca_name if obj.device and obj.device.contragent else '-', ''))
     diagnostic_data.append(('Программист', str(obj.programmer.last_name), ''))
     diagnostic_data.append(('Принесён', obj.get_brought_display(), ''))
@@ -625,6 +632,7 @@ def print_diagnostic(request, diagnostic_id):
     context = {
         'title': f'Акт диагностики терминала {obj.device.device_serial if obj.device else "N/A"}',
         'object': obj,
+        'system_name': system_name,
         'diagnostic_data': diagnostic_data,
     }
     
