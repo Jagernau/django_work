@@ -10,57 +10,90 @@
             margin: 0; background: #f3f6f9; color: #203348;
             font: 15px/1.45 system-ui, sans-serif;
         }
-        h1, h2, p, dl, dd { margin: 0; }
+        h1, h2, p, dl, dd, fieldset { margin: 0; }
         header { background: #28536c; color: white; }
-        header div, main { width: min(1050px, 94%); margin: auto; }
+        header div, main { width: min(1120px, 94%); margin: auto; }
         header div, .row, .status, button, .option {
             display: flex; align-items: center; gap: 10px;
         }
-        header div { padding: 14px 0; font-size: 14px; }
+        header div { padding: 12px 0; font-size: 15px; }
         header span { opacity: .7; }
         header a { color: inherit; text-decoration: none; }
         header a:hover, .link:hover { text-decoration: underline; }
-        main { padding: 32px 0; }
-        h1 { font-size: clamp(24px, 4vw, 30px); letter-spacing: -.025em; }
-        .intro { margin: 5px 0 24px; color: #51657a; }
-        .layout { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
+        main { padding: 22px 0 32px; }
+        h1 { font-size: clamp(24px, 4vw, 29px); letter-spacing: -.025em; }
+        .intro { margin: 3px 0 19px; color: #51657a; }
+        .layout { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; align-items: start; }
         .panel {
-            min-width: 0; padding: 24px; border-radius: 15px; background: white;
+            min-width: 0; padding: 22px 24px; border-radius: 15px; background: white;
             border: 1px solid #dce3eb; box-shadow: 0 3px 12px #20334805;
         }
         h2 { font-size: 19px; font-weight: 650; }
         .row { justify-content: space-between; flex-wrap: wrap; }
         .link { padding: 0; border: 0; background: none; color: #116591; font-size: 14px; }
-        textarea, button { font: inherit; }
-        button, .option, input[type=checkbox] { cursor: pointer; }
+        textarea, input, button { font: inherit; }
+        button, .option, input[type=checkbox], summary { cursor: pointer; }
         :focus-visible { outline: 3px solid #8cc4e8; outline-offset: 3px; }
-        .field { margin-top: 21px; font-weight: 600; font-size: 14px; }
+        .field, .dimensions label, legend { font-weight: 600; font-size: 14px; }
+        .field { margin-top: 15px; }
         .field span, dt { color: #607388; font-size: 13px; font-weight: 400; }
-        textarea {
-            display: block; width: 100%; min-height: 72px; resize: vertical;
-            margin-top: 8px; padding: 11px 13px; line-height: 1.45;
-            border-radius: 8px; border: 1px solid #bac9d6; color: #162e41;
+        textarea, input[type=number] {
+            display: block; width: 100%; margin-top: 6px; padding: 9px 11px; font-weight: 400;
+            font-size: 16px; border-radius: 8px; border: 1px solid #bac9d6; color: #162e41;
         }
+        textarea { resize: vertical; min-height: 46px; }
         textarea::placeholder { color: #718193; }
-        textarea:focus { border-color: #397c9e; }
-        dl { border-top: 1px solid #e2e8ee; margin-top: 22px; padding-top: 16px; }
-        dl div { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; }
-        dd { text-align: right; overflow-wrap: anywhere; font-weight: 550; font-size: 14px; }
-        .size { background: #e8f2f7; color: #245c7a; font-size: 13px; padding: 4px 10px; border-radius: 6px; }
+        textarea:focus, input:focus { border-color: #397c9e; }
+        input:invalid { border-color: #b72929; }
+        dl { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; margin: 15px 0 18px; }
+        dd { overflow-wrap: anywhere; font-weight: 550; font-size: 14px; }
+        .format { border-top: 1px solid #dce3eb; padding: 16px 0 14px; }
+        .settings { display: grid; grid-template-columns: 1fr 148px; gap: 22px; }
+        .dimensions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+        .dimensions label { min-width: 0; }
+        fieldset { border: 0; padding: 0; min-width: 0; }
+        legend { padding: 0; }
+        .positions {
+            margin: 6px 0 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;
+            padding: 4px; border-radius: 9px; background: #edf2f6;
+        }
+        .positions label { position: relative; cursor: pointer; }
+        .positions input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+        .positions span {
+            display: flex; padding: 6px; height: 36px; border: 1px solid #d3dee6;
+            border-radius: 5px; background: white; color: #60788d; transition: background-color .15s;
+        }
+        .positions span::after {
+            content: ''; width: 14px; height: 2px; background: currentColor;
+            box-shadow: 0 4px currentColor, 0 8px currentColor; margin-bottom: 8px;
+        }
+        .positions label:nth-child(3n+2) span { justify-content: center; }
+        .positions label:nth-child(3n) span { justify-content: flex-end; }
+        .positions label:nth-child(n+4) span { align-items: center; }
+        .positions label:nth-child(n+7) span { align-items: flex-end; }
+        .positions label:hover span { border-color: #17668d; }
+        .positions input:checked + span { background: #17668d; color: white; border-color: #17668d; }
+        .positions input:focus-visible + span { outline: 3px solid #8cc4e8; }
+        details { margin: 14px 0; }
+        summary { font-size: 15px; color: #116591; font-weight: 550; }
+        details .dimensions { margin: 10px 0; }
+        details p { color: #51657a; font-size: 14px; }
+        .size { background: #e8f2f7; color: #245c7a; font-size: 16px; padding: 4px 10px; border-radius: 6px; }
         .stage {
             background: radial-gradient(#cfd9e4 .75px, transparent .9px) 0 0 / 12px 12px #eef2f6;
-            padding: 48px 26px 26px 50px; border-radius: 10px; margin: 18px 0 14px;
+            padding: 43px 24px 23px 46px; border-radius: 10px; margin: 14px 0 12px;
         }
         .paper {
-            width: min(100%, 356px); aspect-ratio: 32/22; margin: auto; position: relative;
+            width: min(100%, 374px, calc(258px * var(--ratio, 1.4545)));
+            aspect-ratio: var(--ratio, 1.4545); margin: auto; position: relative;
             background: white; box-shadow: 0 4px 12px #2033481c, 0 0 0 1px #bfcbd6;
         }
         .measure {
-            position: absolute; display: grid; place-items: center; font-size: 12px;
+            position: absolute; display: grid; place-items: center; font-size: 14px;
             font-weight: 600; color: #456177; background: #96a9b9;
         }
         .measure span { position: absolute; background: #eef2f6; padding: 0 7px; white-space: nowrap; }
-        .width { width: 100%; height: 1px; top: -23px; }
+        .width { width: 100%; height: 1px; top: -22px; }
         .height { height: 100%; width: 1px; left: -24px; }
         .height span { transform: rotate(-90deg); }
         .measure::before, .measure::after { content: ''; position: absolute; background: inherit; }
@@ -68,48 +101,66 @@
         .height::before, .height::after { width: 9px; height: 1px; }
         .width::before { left: 0; } .width::after { right: 0; }
         .height::before { top: 0; } .height::after { bottom: 0; }
-        .status { font-size: 14px; color: #15644e; min-height: 24px; }
+        .status { font-size: 15px; color: #15644e; min-height: 24px; }
         .status::before { content: ''; width: 8px; height: 8px; flex: none; background: currentColor; border-radius: 50%; }
         .invalid .status { color: #ae2828; }
         .invalid .paper { outline: 2px solid #b72929; }
-        .option { margin: 16px 0; font-size: 14px; }
+        .option { font-size: 15px; }
+        .option + .option { margin-top: 10px; }
+        #storage-error { color: #ae2828; font-size: 14px; }
         .option input { width: 18px; height: 18px; accent-color: #20688f; margin: 0; }
         #print-button {
             background: #17668d; color: white; border-radius: 8px; justify-content: center;
-            font-weight: 600; padding: 13px 20px; width: 100%; border: 0;
+            font-size: 18px; font-weight: 600; margin-top: 12px; padding: 12px; width: 100%; border: 0;
         }
         #print-button:hover { background: #104c6b; }
         #print-button:disabled { background: #d7dfe7; color: #596a78; cursor: not-allowed; }
-        .hint { margin-top: 12px; text-align: center; color: #586d80; font-size: 13px; }
-        @media screen and (max-width: 800px) {
+        .hint {
+            margin-top: 16px; padding: 14px 17px; background: #edf5fa; color: #244b62;
+            border-left: 4px solid #4285a6; border-radius: 8px; font-size: 17px;
+        }
+        .hint h2 { margin-bottom: 6px; font-size: 18px; }
+        .hint b { color: #16384e; }
+        .hint p { margin-top: 6px; }
+        @media screen {
+            .stage { overflow: hidden; }
+            #sticker-content { transform-origin: top left; transform: scale(var(--zoom, 1)); overflow: hidden; }
+            .paper::after {
+                content: ''; position: absolute; inset: var(--guides, 0); pointer-events: none;
+                outline: 1px dashed #5384a375;
+            }
+        }
+        @media screen and (min-width: 901px) and (min-height: 740px) {
+            .preview { position: sticky; top: 12px; }
+        }
+        @media screen and (max-width: 900px) {
             .layout { grid-template-columns: 1fr; gap: 14px; }
             .panel { padding: 18px; }
-            main { max-width: 560px; padding-top: 20px; }
-            textarea { font-size: 16px; }
+            main { max-width: 580px; padding-top: 18px; }
+        }
+        @media screen and (max-width: 460px) {
+            .settings { grid-template-columns: 1fr; gap: 14px; }
+            .positions { max-width: 190px; }
+            .stage { padding: 44px 16px 18px 40px; }
         }
 
-        /* Один макет для просмотра и печати. Увеличение действует только на экране. */
+        /* Экран и печать используют одну разметку и одинаковый шрифт. */
         #sticker-content {
             position: absolute; inset: 0 auto auto 0; width: 32mm; height: 22mm;
-            padding: 2mm 1.6mm 1.4mm; color: black; background: white;
-            font: 11px/1.1 Arial, sans-serif; text-align: left;
-            overflow: hidden;
+            color: black; background: white; font: 10pt/1.18 Arial, sans-serif;
             text-rendering: geometricPrecision; -webkit-text-size-adjust: none;
         }
         #sticker-content.framed::after {
-            content: ''; position: absolute; inset: .6mm; border: .22mm solid black;
+            content: ''; position: absolute; inset: .7mm; border: .22mm solid black;
             border-radius: .8mm; pointer-events: none;
         }
-        #print-area { height: 100%; }
-        #copy { display: flex; flex-direction: column; gap: .35mm; }
-        #copy > div { white-space: pre-wrap; text-wrap: balance; }
+        #print-area { height: 100%; display: flex; flex-direction: column; }
+        #copy { flex: none; display: flex; flex-direction: column; gap: .3mm; }
+        #copy.compact { line-height: 1.08; gap: .15mm; }
+        #copy > div { white-space: pre-line; text-wrap: balance; }
         #copy > div:empty { display: none; }
         #print-client { font-weight: 700; }
-        #print-data { font-size: max(8px, .92em); }
-        @media screen {
-            #sticker-content { transform-origin: top left; transform: scale(var(--zoom, 1)); }
-        }
-        @page { size: 32mm 22mm; margin: 0; }
+        #print-data { font-size: max(6pt, .92em); }
         @media print {
             .screen-only, .measure { display: none !important; }
             html, body, main, .layout, .panel, .stage, .paper {
@@ -121,6 +172,7 @@
             .invalid #sticker-content { visibility: hidden; }
         }
     </style>
+    <style id="paper-size">@page { size: 32mm 22mm; margin: 0; }</style>
 </head>
 <body>
 <header class="screen-only">
@@ -129,13 +181,13 @@
 <main>
     <div class="screen-only">
         <h1>Печать наклейки</h1>
-        <p class="intro">Правки действуют только на этой странице. Данные в ЦМС не изменятся.</p>
+        <p class="intro">Название и примечание меняются только на наклейке. Данные в ЦМС не изменятся.</p>
     </div>
     <div class="layout">
         <section class="panel screen-only">
             <div class="row">
                 <h2>Текст наклейки</h2>
-                <button class="link" id="reset" type="button">Сбросить правки</button>
+                <button class="link" id="reset" type="button">Сбросить текст</button>
             </div>
             <div class="row field">
                 <label for="client">Название клиента</label>
@@ -143,28 +195,67 @@
                     <button class="link" type="button" id="short" data-name="{{ short_name }}">Взять краткое из ЦМС</button>
                 {% endif %}
             </div>
-            <textarea id="client" rows="3" autocomplete="off" placeholder="Введите название клиента">{{ device_owner }}</textarea>
+            <textarea id="client" rows="2" autocomplete="off" placeholder="Введите название клиента">{{ device_owner }}</textarea>
             <div class="row field">
                 <label for="note">Дополнительный текст</label>
                 <span>Необязательно</span>
             </div>
-            <textarea id="note" rows="2" autocomplete="off" placeholder="Например, госномер или номер заявки"></textarea>
+            <textarea id="note" rows="1" autocomplete="off" placeholder="Например, госномер или номер заявки"></textarea>
             <dl>
-                <div><dt>Дата программирования</dt><dd id="date">{{ terminal_date|date:"d.m.Y"|default:"—" }}</dd></div>
+                <div><dt>Программирование</dt><dd id="date">{{ terminal_date|date:"d.m.Y"|default:"—" }}</dd></div>
                 <div><dt>Система мониторинга</dt><dd id="system">{{ sys_mon|default:"—" }}</dd></div>
                 <div><dt>ID программиста</dt><dd id="programmer">{{ itprogrammer|default_if_none:"—" }}</dd></div>
             </dl>
+            <div class="row format">
+                <h2>Размер и положение</h2>
+                <button type="button" class="link" id="defaults" title="32 × 22 мм, поля 2,5 мм, шрифт 10 пт, текст сверху слева">Сбросить формат</button>
+            </div>
+            <div id="settings">
+                <div class="settings">
+                    <div class="dimensions">
+                        <label>Ширина, мм<input id="label-width" type="number" min="8" max="300" step="0.1" value="32" required></label>
+                        <label>Высота, мм<input id="label-height" type="number" min="8" max="300" step="0.1" value="22" required></label>
+                        <label>Поля, мм<input id="margin" type="number" min="1.5" max="100" step="0.1" value="2.5" required></label>
+                        <label>Шрифт, пт<input id="font-size" type="number" min="6" max="48" step="0.25" value="10" required></label>
+                    </div>
+                    <fieldset>
+                        <legend>Положение текста</legend>
+                        <div class="positions">
+                            <label title="Сверху слева"><input type="radio" name="position" value="0" aria-label="Сверху слева" checked><span></span></label>
+                            <label title="Сверху по центру"><input type="radio" name="position" value="1" aria-label="Сверху по центру"><span></span></label>
+                            <label title="Сверху справа"><input type="radio" name="position" value="2" aria-label="Сверху справа"><span></span></label>
+                            <label title="Посередине слева"><input type="radio" name="position" value="3" aria-label="Посередине слева"><span></span></label>
+                            <label title="По центру"><input type="radio" name="position" value="4" aria-label="По центру"><span></span></label>
+                            <label title="Посередине справа"><input type="radio" name="position" value="5" aria-label="Посередине справа"><span></span></label>
+                            <label title="Снизу слева"><input type="radio" name="position" value="6" aria-label="Снизу слева"><span></span></label>
+                            <label title="Снизу по центру"><input type="radio" name="position" value="7" aria-label="Снизу по центру"><span></span></label>
+                            <label title="Снизу справа"><input type="radio" name="position" value="8" aria-label="Снизу справа"><span></span></label>
+                        </div>
+                    </fieldset>
+                </div>
+                <details id="calibration">
+                    <summary>Точный сдвиг текста</summary>
+                    <div class="dimensions">
+                        <label>Вправо, мм<input id="shift-x" type="number" step="0.1" value="0" required></label>
+                        <label>Вниз, мм<input id="shift-y" type="number" step="0.1" value="0" required></label>
+                    </div>
+                    <p>Отрицательные значения сдвигают текст влево и вверх. До края должно оставаться не менее 1,5 мм.</p>
+                </details>
+                <label class="option"><input id="frame" type="checkbox" checked> Печатать контур наклейки</label>
+                <label class="option"><input id="remember" type="checkbox" autocomplete="off"> Запомнить формат в этом браузере</label>
+                <p id="storage-error" role="status"></p>
+            </div>
         </section>
 
-        <section class="panel">
+        <section class="panel preview">
             <div class="row screen-only">
                 <h2>Предпросмотр</h2>
-                <strong class="size">32 × 22 мм</strong>
+                <strong class="size" id="size">32 × 22 мм</strong>
             </div>
             <div class="stage">
                 <div class="paper" id="paper">
-                    <div class="measure width"><span>32 мм</span></div>
-                    <div class="measure height"><span>22 мм</span></div>
+                    <div class="measure width"><span id="width-text">32 мм</span></div>
+                    <div class="measure height"><span id="height-text">22 мм</span></div>
                     <div id="sticker-content" class="framed">
                         <div id="print-area">
                             <div id="copy">
@@ -178,14 +269,19 @@
             </div>
             <div class="screen-only">
                 <p class="status" id="status" role="status" aria-live="polite"></p>
-                <label class="option"><input id="frame" type="checkbox" checked> Печатать контур наклейки</label>
                 <button type="button" id="print-button" disabled>
-                    <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
+                    <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
                         <path d="M6 9V3h12v6M6 18H3V9h18v9h-3M6 14h12v7H6zM17 11.5h2"/>
                     </svg>
                     Печать
                 </button>
-                <p class="hint">В настройках принтера выберите 32 × 22 мм, масштаб 100 % и поля «Нет».</p>
+                <div class="hint">
+                    <h2>Настройки принтера</h2>
+                    <div class="row">Размер бумаги <b id="driver-size">32 × 22 мм</b></div>
+                    <div class="row">Масштаб <b>100 %</b></div>
+                    <div class="row">Поля в окне печати <b>Нет</b></div>
+                    <p>Пунктир показывает границы текста и не печатается.</p>
+                </div>
                 <noscript>Для предпросмотра и печати включите JavaScript.</noscript>
             </div>
         </section>
@@ -197,10 +293,19 @@
     const client = byId('client');
     const note = byId('note');
     const frame = byId('frame');
+    const settings = byId('settings');
+    const paper = byId('paper');
     const sticker = byId('sticker-content');
     const copy = byId('copy');
     const area = byId('print-area');
     const printButton = byId('print-button');
+    const positions = [...settings.querySelectorAll('[name="position"]')];
+    const numbers = ['label-width', 'label-height', 'margin', 'font-size', 'shift-x', 'shift-y'].map(byId);
+    const remember = byId('remember');
+    const storageKey = 'birix.sticker.format.v1';
+    const reserve = 0.3; // мм для округления и выступающих частей букв
+    const format = value => value.toLocaleString('ru-RU', {maximumFractionDigits: 2});
+
     function field(id) {
         const value = byId(id).textContent.trim();
         return value === '—' ? '' : value;
@@ -208,41 +313,132 @@
     const system = [field('system'), field('programmer')].filter(Boolean).join('\u00a0');
     byId('print-data').textContent = [field('date'), system].filter(Boolean).join(' ');
 
-    function zoom() {
-        const width = parseFloat(getComputedStyle(sticker).width);
-        sticker.style.setProperty('--zoom', byId('paper').getBoundingClientRect().width / width);
+    // В браузере сохраняем только формат. Название, примечание и данные терминала сюда не попадают.
+    function loadFormat() {
+        try {
+            const saved = JSON.parse(localStorage.getItem(storageKey));
+            if (!saved || !Number.isInteger(saved.pos) || !positions[saved.pos] ||
+                typeof saved.frame !== 'boolean' || !numbers.every(input => Number.isFinite(saved[input.id]))) return;
+            numbers.forEach(input => input.value = saved[input.id]);
+            positions[saved.pos].checked = true;
+            frame.checked = saved.frame;
+            remember.checked = true;
+        } catch {
+            // Если браузер запретил хранилище, печать по-прежнему доступна.
+            remember.disabled = true;
+        }
     }
 
-    function update() {
+    function saveFormat() {
+        try {
+            if (remember.checked) {
+                const saved = {pos: positions.findIndex(input => input.checked), frame: frame.checked};
+                numbers.forEach(input => saved[input.id] = input.valueAsNumber);
+                localStorage.setItem(storageKey, JSON.stringify(saved));
+            } else {
+                localStorage.removeItem(storageKey);
+            }
+            byId('storage-error').textContent = '';
+        } catch {
+            remember.checked = false;
+            byId('storage-error').textContent = 'Браузер не смог сохранить изменения формата.';
+        }
+    }
+
+    function zoom() {
+        const width = parseFloat(getComputedStyle(sticker).width);
+        sticker.style.setProperty('--zoom', paper.getBoundingClientRect().width / width);
+    }
+
+    function setPaper(width, height) {
+        const dimensions = format(width) + ' × ' + format(height) + ' мм';
+        byId('size').textContent = byId('driver-size').textContent = dimensions;
+        byId('width-text').textContent = format(width) + ' мм';
+        byId('height-text').textContent = format(height) + ' мм';
+        paper.style.setProperty('--ratio', width / height);
+        sticker.style.width = width + 'mm';
+        sticker.style.height = height + 'mm';
+        // В @page передаем только проверенные числа, в том числе для Ctrl+P.
+        const rule = '@page { size: ' + width + 'mm ' + height + 'mm; margin: 0; }';
+        if (byId('paper-size').textContent !== rule) byId('paper-size').textContent = rule;
+        zoom();
+    }
+
+    function fitText(requested, width) {
+        const bounds = area.getBoundingClientRect();
+        // Высота шрифта в браузере округляется до пикселя. Допуск укладывается в запас 0,3 мм.
+        const tolerance = reserve * sticker.getBoundingClientRect().width / width;
+        const range = document.createRange();
+        function fits(size) {
+            sticker.style.fontSize = size + 'pt';
+            copy.classList.toggle('compact', size === 6);
+            copy.style.overflowWrap = size === 6 ? 'anywhere' : 'normal';
+            if (copy.getBoundingClientRect().height > bounds.height + 0.01) return false;
+            // scrollWidth округляет размеры и не замечает выход за левую границу.
+            for (const part of copy.children) {
+                if (!part.textContent) continue;
+                range.selectNodeContents(part);
+                const box = range.getBoundingClientRect();
+                if (box.left < bounds.left - 0.01 || box.right > bounds.right + 0.01 ||
+                    box.top < bounds.top - tolerance || box.bottom > bounds.bottom + tolerance) return false;
+            }
+            return true;
+        }
+        // Самый крупный подходящий шрифт с шагом в четверть пункта.
+        if (fits(requested)) return requested;
+        if (!fits(6)) return 0;
+        let low = 24, high = Math.round(requested * 4);
+        while (high - low > 1) {
+            const middle = Math.floor((low + high) / 2);
+            if (fits(middle / 4)) low = middle;
+            else high = middle;
+        }
+        fits(low / 4);
+        return low / 4;
+    }
+
+    function report(message, valid = false) {
+        printButton.disabled = !valid;
+        document.body.classList.toggle('invalid', !valid);
+        byId('status').textContent = message;
+    }
+
+    function update(event) {
+        if (event?.target === remember && !remember.checked) saveFormat();
         byId('print-client').textContent = client.value.trim();
         byId('print-note').textContent = note.value.trim();
         sticker.classList.toggle('framed', frame.checked);
-
-        // Измеряем фактические переносы. Ниже 6 пт предлагаем сократить текст.
-        let fits = false;
-        for (let size = 11; size >= 8; size -= 0.5) {
-            sticker.style.fontSize = size + 'px';
-            // Сначала пробуем сохранить целые слова, затем разрешаем перенос внутри слова.
-            copy.style.overflowWrap = size === 8 ? 'anywhere' : 'normal';
-            if (copy.getBoundingClientRect().height <= area.getBoundingClientRect().height &&
-                    copy.scrollWidth <= area.clientWidth) {
-                fits = true;
-                break;
-            }
+        const invalid = numbers.find(input => !input.validity.valid);
+        if (invalid) {
+            const label = invalid.parentElement.textContent.trim();
+            return report(label + ' — ' + invalid.validationMessage);
         }
-        const empty = !copy.textContent.trim();
-        const invalid = empty || !fits;
-        document.body.classList.toggle('invalid', invalid);
-        printButton.disabled = invalid;
-        byId('status').textContent = empty ? 'Введите название клиента или дополнительный текст.'
-            : !fits ? 'Текст не помещается. Сократите название или примечание.'
-            : sticker.style.fontSize === '11px' ? 'Текст помещается на наклейке'
-            : 'Текст помещается. Размер шрифта уменьшен автоматически.';
+        const [width, height, margin, font, dx, dy] = numbers.map(input => input.valueAsNumber);
+        setPaper(width, height);
+        if (margin - Math.max(Math.abs(dx), Math.abs(dy)) < 1.5 - 1e-6) {
+            return report('Уменьшите сдвиг или увеличьте поля. Оставьте до края минимум 1,5 мм.');
+        }
+        if (2 * margin + 2 >= Math.min(width, height)) {
+            return report('Поля слишком велики для выбранного размера наклейки.');
+        }
+        const top = margin + dy, right = margin - dx, bottom = margin - dy, left = margin + dx;
+        paper.style.setProperty('--guides', [top / height, right / width, bottom / height, left / width]
+            .map(fraction => (fraction * 100) + '%').join(' '));
+        sticker.style.padding = [top, right, bottom, left].map(mm => (mm + reserve) + 'mm').join(' ');
+        const pos = positions.findIndex(input => input.checked);
+        area.style.justifyContent = ['flex-start', 'center', 'flex-end'][Math.floor(pos / 3)];
+        area.style.textAlign = ['left', 'center', 'right'][pos % 3];
+        if (remember.checked && event?.currentTarget === settings) saveFormat();
+        if (!copy.textContent.trim()) return report('Введите название клиента или дополнительный текст.');
+        const actual = fitText(font, width);
+        if (!actual) return report('Текст не помещается. Сократите его или увеличьте наклейку.');
+        const msg = actual === font ? 'Текст помещается' : 'Шрифт автоматически уменьшен до ' + format(actual) + ' пт';
+        report(msg, true);
     }
 
     client.addEventListener('input', update);
     note.addEventListener('input', update);
-    frame.addEventListener('change', update);
+    settings.addEventListener('input', update);
     byId('short')?.addEventListener('click', event => {
         client.value = event.currentTarget.dataset.name;
         update();
@@ -250,7 +446,16 @@
     byId('reset').addEventListener('click', () => {
         client.value = client.defaultValue;
         note.value = '';
+        update();
+    });
+    byId('defaults').addEventListener('click', () => {
+        numbers.forEach(input => input.value = input.defaultValue);
+        positions[0].checked = true;
         frame.checked = true;
+        if (remember.checked) {
+            remember.checked = false;
+            saveFormat();
+        }
         update();
     });
     printButton.addEventListener('click', () => {
@@ -260,17 +465,17 @@
     window.addEventListener('keydown', event => {
         if ((event.ctrlKey || event.metaKey) && (event.code === 'KeyP' || event.key.toLowerCase() === 'p') && printButton.disabled) {
             event.preventDefault();
-            client.focus();
+            byId('status').scrollIntoView({block: 'center'});
         }
     });
     window.addEventListener('beforeprint', update);
     window.addEventListener('pageshow', update);
     if ('ResizeObserver' in window) {
-        new ResizeObserver(zoom).observe(byId('paper'));
+        new ResizeObserver(zoom).observe(paper);
     } else {
         window.addEventListener('resize', zoom);
     }
-    zoom();
+    loadFormat();
     update();
 })();
 </script>
