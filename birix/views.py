@@ -306,15 +306,30 @@ def get_stock(request):
             )
 
 def print_view(request, device_id):
-    device = get_object_or_404(Devices, pk=device_id)
-    cont_name = str(device.contragent)
-    context = {
-            'device_owner': cont_name.split('(')[0],
-            'terminal_date': device.terminal_date,
-            'sys_mon': device.sys_mon,
-            'itprogrammer': device.itprogrammer.id,
-            }
-    return render(request, 'print_sticker.html', context)
+    """Печать одной наклейки. Правки на странице остаются в браузере."""
+    device = get_object_or_404(
+        Devices.objects.select_related('contragent', 'sys_mon'), pk=device_id,
+    )
+    client = device.contragent
+    name = (client.ca_name or '').strip() if client else ''
+    short_name = ''
+    # Не раскрываем дополнительных данных старых карточек по открытой ссылке.
+    if request.user.is_staff:
+        name = name or (device.client_name or '').strip()
+        short_name = (client.ca_shortname or '').strip() if client else ''
+
+    # Сохраняем прежний формат без служебной пометки в скобках.
+    owner = name.partition('(')[0].strip() or name
+    short_name = short_name.partition('(')[0].strip() or short_name
+    return render(request, 'print_sticker.html', {
+        'device_id': str(device.pk),
+        'device_owner': owner,
+        'short_name': short_name if len(short_name) < len(owner) else '',
+        'terminal_date': device.terminal_date,
+        'sys_mon': device.sys_mon.mon_sys_name if device.sys_mon else '',
+        'itprogrammer': device.itprogrammer_id,
+    })
+
 
 @login_required
 def upload_file_view(request, object_id):

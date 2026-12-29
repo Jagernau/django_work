@@ -1,89 +1,278 @@
+<!doctype html>
 <html lang="ru">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Печать наклейки</title>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Печать наклейки · Терминал № {{ device_id }}</title>
     <style>
-        /* Стили для экрана */
-        .sticker {
-            width: 100%; /* Высота листа */
-            font-size: 30px;
-            text-align: left;
-            line-height: 1;
+        * { box-sizing: border-box; }
+        body {
+            margin: 0; background: #f3f6f9; color: #203348;
+            font: 15px/1.45 system-ui, sans-serif;
         }
-        
-        /* Стили для печати */
-        @media print {
-            @page {
-                size: 32mm 22mm landscape; /* Установка альбомной ориентации */
-                margin: 2mm 0mm 0mm 0mm; /* Удаление стандартных полей */
-            }
-            
-            body {
-                margin: 0; /* Удаление полей тела документа */
-            }
-            
-            .sticker {
-                
-                width: 32mm; /* Ширина наклейки */
-                height: 22mm; /* Высота наклейки */
-                font-size: 11px;
-                text-align: left;
-                line-height: 1; /* Установка межстрочного интервала */
-                page-break-inside: avoid; /* Запрет разрыва страницы внутри наклейки */
-                box-sizing: border-box; /* Включение границ в размеры */
-                padding: 0mm; /* Добавление внутренних отступов */
-                overflow-wrap: break-word;
-                
-            }
+        h1, h2, p, dl, dd { margin: 0; }
+        header { background: #28536c; color: white; }
+        header div, main { width: min(1050px, 94%); margin: auto; }
+        header div, .row, .status, button, .option {
+            display: flex; align-items: center; gap: 10px;
+        }
+        header div { padding: 14px 0; font-size: 14px; }
+        header span { opacity: .7; }
+        header a { color: inherit; text-decoration: none; }
+        header a:hover, .link:hover { text-decoration: underline; }
+        main { padding: 32px 0; }
+        h1 { font-size: clamp(24px, 4vw, 30px); letter-spacing: -.025em; }
+        .intro { margin: 5px 0 24px; color: #51657a; }
+        .layout { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
+        .panel {
+            min-width: 0; padding: 24px; border-radius: 15px; background: white;
+            border: 1px solid #dce3eb; box-shadow: 0 3px 12px #20334805;
+        }
+        h2 { font-size: 19px; font-weight: 650; }
+        .row { justify-content: space-between; flex-wrap: wrap; }
+        .link { padding: 0; border: 0; background: none; color: #116591; font-size: 14px; }
+        textarea, button { font: inherit; }
+        button, .option, input[type=checkbox] { cursor: pointer; }
+        :focus-visible { outline: 3px solid #8cc4e8; outline-offset: 3px; }
+        .field { margin-top: 21px; font-weight: 600; font-size: 14px; }
+        .field span, dt { color: #607388; font-size: 13px; font-weight: 400; }
+        textarea {
+            display: block; width: 100%; min-height: 72px; resize: vertical;
+            margin-top: 8px; padding: 11px 13px; line-height: 1.45;
+            border-radius: 8px; border: 1px solid #bac9d6; color: #162e41;
+        }
+        textarea::placeholder { color: #718193; }
+        textarea:focus { border-color: #397c9e; }
+        dl { border-top: 1px solid #e2e8ee; margin-top: 22px; padding-top: 16px; }
+        dl div { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; }
+        dd { text-align: right; overflow-wrap: anywhere; font-weight: 550; font-size: 14px; }
+        .size { background: #e8f2f7; color: #245c7a; font-size: 13px; padding: 4px 10px; border-radius: 6px; }
+        .stage {
+            background: radial-gradient(#cfd9e4 .75px, transparent .9px) 0 0 / 12px 12px #eef2f6;
+            padding: 48px 26px 26px 50px; border-radius: 10px; margin: 18px 0 14px;
+        }
+        .paper {
+            width: min(100%, 356px); aspect-ratio: 32/22; margin: auto; position: relative;
+            background: white; box-shadow: 0 4px 12px #2033481c, 0 0 0 1px #bfcbd6;
+        }
+        .measure {
+            position: absolute; display: grid; place-items: center; font-size: 12px;
+            font-weight: 600; color: #456177; background: #96a9b9;
+        }
+        .measure span { position: absolute; background: #eef2f6; padding: 0 7px; white-space: nowrap; }
+        .width { width: 100%; height: 1px; top: -23px; }
+        .height { height: 100%; width: 1px; left: -24px; }
+        .height span { transform: rotate(-90deg); }
+        .measure::before, .measure::after { content: ''; position: absolute; background: inherit; }
+        .width::before, .width::after { height: 9px; width: 1px; }
+        .height::before, .height::after { width: 9px; height: 1px; }
+        .width::before { left: 0; } .width::after { right: 0; }
+        .height::before { top: 0; } .height::after { bottom: 0; }
+        .status { font-size: 14px; color: #15644e; min-height: 24px; }
+        .status::before { content: ''; width: 8px; height: 8px; flex: none; background: currentColor; border-radius: 50%; }
+        .invalid .status { color: #ae2828; }
+        .invalid .paper { outline: 2px solid #b72929; }
+        .option { margin: 16px 0; font-size: 14px; }
+        .option input { width: 18px; height: 18px; accent-color: #20688f; margin: 0; }
+        #print-button {
+            background: #17668d; color: white; border-radius: 8px; justify-content: center;
+            font-weight: 600; padding: 13px 20px; width: 100%; border: 0;
+        }
+        #print-button:hover { background: #104c6b; }
+        #print-button:disabled { background: #d7dfe7; color: #596a78; cursor: not-allowed; }
+        .hint { margin-top: 12px; text-align: center; color: #586d80; font-size: 13px; }
+        @media screen and (max-width: 800px) {
+            .layout { grid-template-columns: 1fr; gap: 14px; }
+            .panel { padding: 18px; }
+            main { max-width: 560px; padding-top: 20px; }
+            textarea { font-size: 16px; }
+        }
 
-            .stiker p {
-                margin: 0;
-                padding: 0;
-                font-size: inherit;
+        /* Один макет для просмотра и печати. Увеличение действует только на экране. */
+        #sticker-content {
+            position: absolute; inset: 0 auto auto 0; width: 32mm; height: 22mm;
+            padding: 2mm 1.6mm 1.4mm; color: black; background: white;
+            font: 11px/1.1 Arial, sans-serif; text-align: left;
+            overflow: hidden;
+            text-rendering: geometricPrecision; -webkit-text-size-adjust: none;
+        }
+        #sticker-content.framed::after {
+            content: ''; position: absolute; inset: .6mm; border: .22mm solid black;
+            border-radius: .8mm; pointer-events: none;
+        }
+        #print-area { height: 100%; }
+        #copy { display: flex; flex-direction: column; gap: .35mm; }
+        #copy > div { white-space: pre-wrap; text-wrap: balance; }
+        #copy > div:empty { display: none; }
+        #print-client { font-weight: 700; }
+        #print-data { font-size: max(8px, .92em); }
+        @media screen {
+            #sticker-content { transform-origin: top left; transform: scale(var(--zoom, 1)); }
+        }
+        @page { size: 32mm 22mm; margin: 0; }
+        @media print {
+            .screen-only, .measure { display: none !important; }
+            html, body, main, .layout, .panel, .stage, .paper {
+                display: block; margin: 0; padding: 0; width: auto; max-width: none; height: auto;
+                border: 0; background: none; box-shadow: none; aspect-ratio: auto;
             }
-            
-            .container {
-                display: flex;
-                /*flex-wrap: wrap; /* Обертывание элементов в несколько строк */
-                /*justify-content: space-around; /* Распределение наклеек по ширине */
-                page-break-before: avoid;
-                page-break-after: avoid;
-            }
-            
-            #print-button {
-                display: none; /* Скрытие кнопки печати при выводе на печать */
-            }
+            .paper { position: static; outline: none !important; }
+            #sticker-content { break-inside: avoid; }
+            .invalid #sticker-content { visibility: hidden; }
         }
     </style>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.2.3/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-rbsA2VBKQhggwzxH7pPCaAqO46MgnOM80zW1RWuH61DGLwZJEdK2Kadq2F9CUG65" crossorigin="anonymous">
 </head>
 <body>
-    <div class="container">
-        <h1></h1>
-
-        {% for message in messages %}
-            <div class="message {% if message.tags %}{{ message.tags }}{% endif %}">
-                {{ message }}
-            </div>
-        {% endfor %}
-
-        
-
-        <div class="sticker" id="sticker-content">
-            <p>
-            {{ device_owner }}
-            {{ terminal_date|date:"d.m.Y" }}
-            {{ sys_mon }}
-            {{ itprogrammer }}
-            </p>
-        </div>
-        <button type="button" id="print-button">Печать</button>
+<header class="screen-only">
+    <div><a href="{% url 'admin:birix_devices_changelist' %}">Терминалы</a> <span>›</span> Терминал № {{ device_id }}</div>
+</header>
+<main>
+    <div class="screen-only">
+        <h1>Печать наклейки</h1>
+        <p class="intro">Правки действуют только на этой странице. Данные в ЦМС не изменятся.</p>
     </div>
-    <script>
-        document.getElementById('print-button').addEventListener('click', function() {
-            window.print();
-        });
-    </script>
+    <div class="layout">
+        <section class="panel screen-only">
+            <div class="row">
+                <h2>Текст наклейки</h2>
+                <button class="link" id="reset" type="button">Сбросить правки</button>
+            </div>
+            <div class="row field">
+                <label for="client">Название клиента</label>
+                {% if short_name %}
+                    <button class="link" type="button" id="short" data-name="{{ short_name }}">Взять краткое из ЦМС</button>
+                {% endif %}
+            </div>
+            <textarea id="client" rows="3" autocomplete="off" placeholder="Введите название клиента">{{ device_owner }}</textarea>
+            <div class="row field">
+                <label for="note">Дополнительный текст</label>
+                <span>Необязательно</span>
+            </div>
+            <textarea id="note" rows="2" autocomplete="off" placeholder="Например, госномер или номер заявки"></textarea>
+            <dl>
+                <div><dt>Дата программирования</dt><dd id="date">{{ terminal_date|date:"d.m.Y"|default:"—" }}</dd></div>
+                <div><dt>Система мониторинга</dt><dd id="system">{{ sys_mon|default:"—" }}</dd></div>
+                <div><dt>ID программиста</dt><dd id="programmer">{{ itprogrammer|default_if_none:"—" }}</dd></div>
+            </dl>
+        </section>
+
+        <section class="panel">
+            <div class="row screen-only">
+                <h2>Предпросмотр</h2>
+                <strong class="size">32 × 22 мм</strong>
+            </div>
+            <div class="stage">
+                <div class="paper" id="paper">
+                    <div class="measure width"><span>32 мм</span></div>
+                    <div class="measure height"><span>22 мм</span></div>
+                    <div id="sticker-content" class="framed">
+                        <div id="print-area">
+                            <div id="copy">
+                                <div id="print-client"></div>
+                                <div id="print-note"></div>
+                                <div id="print-data"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="screen-only">
+                <p class="status" id="status" role="status" aria-live="polite"></p>
+                <label class="option"><input id="frame" type="checkbox" checked> Печатать контур наклейки</label>
+                <button type="button" id="print-button" disabled>
+                    <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
+                        <path d="M6 9V3h12v6M6 18H3V9h18v9h-3M6 14h12v7H6zM17 11.5h2"/>
+                    </svg>
+                    Печать
+                </button>
+                <p class="hint">В настройках принтера выберите 32 × 22 мм, масштаб 100 % и поля «Нет».</p>
+                <noscript>Для предпросмотра и печати включите JavaScript.</noscript>
+            </div>
+        </section>
+    </div>
+</main>
+<script>
+(() => {
+    const byId = id => document.getElementById(id);
+    const client = byId('client');
+    const note = byId('note');
+    const frame = byId('frame');
+    const sticker = byId('sticker-content');
+    const copy = byId('copy');
+    const area = byId('print-area');
+    const printButton = byId('print-button');
+    function field(id) {
+        const value = byId(id).textContent.trim();
+        return value === '—' ? '' : value;
+    }
+    const system = [field('system'), field('programmer')].filter(Boolean).join('\u00a0');
+    byId('print-data').textContent = [field('date'), system].filter(Boolean).join(' ');
+
+    function zoom() {
+        const width = parseFloat(getComputedStyle(sticker).width);
+        sticker.style.setProperty('--zoom', byId('paper').getBoundingClientRect().width / width);
+    }
+
+    function update() {
+        byId('print-client').textContent = client.value.trim();
+        byId('print-note').textContent = note.value.trim();
+        sticker.classList.toggle('framed', frame.checked);
+
+        // Измеряем фактические переносы. Ниже 6 пт предлагаем сократить текст.
+        let fits = false;
+        for (let size = 11; size >= 8; size -= 0.5) {
+            sticker.style.fontSize = size + 'px';
+            // Сначала пробуем сохранить целые слова, затем разрешаем перенос внутри слова.
+            copy.style.overflowWrap = size === 8 ? 'anywhere' : 'normal';
+            if (copy.getBoundingClientRect().height <= area.getBoundingClientRect().height &&
+                    copy.scrollWidth <= area.clientWidth) {
+                fits = true;
+                break;
+            }
+        }
+        const empty = !copy.textContent.trim();
+        const invalid = empty || !fits;
+        document.body.classList.toggle('invalid', invalid);
+        printButton.disabled = invalid;
+        byId('status').textContent = empty ? 'Введите название клиента или дополнительный текст.'
+            : !fits ? 'Текст не помещается. Сократите название или примечание.'
+            : sticker.style.fontSize === '11px' ? 'Текст помещается на наклейке'
+            : 'Текст помещается. Размер шрифта уменьшен автоматически.';
+    }
+
+    client.addEventListener('input', update);
+    note.addEventListener('input', update);
+    frame.addEventListener('change', update);
+    byId('short')?.addEventListener('click', event => {
+        client.value = event.currentTarget.dataset.name;
+        update();
+    });
+    byId('reset').addEventListener('click', () => {
+        client.value = client.defaultValue;
+        note.value = '';
+        frame.checked = true;
+        update();
+    });
+    printButton.addEventListener('click', () => {
+        update();
+        if (!printButton.disabled) window.print();
+    });
+    window.addEventListener('keydown', event => {
+        if ((event.ctrlKey || event.metaKey) && (event.code === 'KeyP' || event.key.toLowerCase() === 'p') && printButton.disabled) {
+            event.preventDefault();
+            client.focus();
+        }
+    });
+    window.addEventListener('beforeprint', update);
+    window.addEventListener('pageshow', update);
+    if ('ResizeObserver' in window) {
+        new ResizeObserver(zoom).observe(byId('paper'));
+    } else {
+        window.addEventListener('resize', zoom);
+    }
+    zoom();
+    update();
+})();
+</script>
 </body>
 </html>

@@ -1,0 +1,25 @@
+{% extends "admin/change_list.html" %}
+
+{% block extrastyle %}
+{{ block.super }}
+<style>
+    #result_list a.object-duplicate { color: var(--error-fg); font-weight: bold; }
+    #result_list a.object-duplicate:hover { text-decoration: underline; }
+    .object-duplicate span { display: block; font-size: .75rem; font-weight: normal; }
+    #result_list tbody tr:has(.object-duplicate) > * { background-color: rgba(215, 25, 45, .09); }
+    #result_list tbody tr:has(.object-duplicate) > :first-child { box-shadow: inset 3px 0 var(--error-fg); }
+    .object-tools a.duplicates-link { background: #ad2431; }
+    .object-tools a.duplicates-link:hover { background: #8d1c28; }
+</style>
+{% endblock %}
+
+{% block object-tools-items %}
+{% if not is_popup %}
+<li>
+    <a class="duplicates-link" href="{% url 'admin:birix_caobjects_duplicates' %}">
+        Дубли на абонентке ({{ cl.duplicate_count }})
+    </a>
+</li>
+{% endif %}
+{{ block.super }}
+{% endblock %}

@@ -1,0 +1,368 @@
+diff --git a/birix/templates/admin/birix/caobjects/duplicates.html b/birix/templates/admin/birix/caobjects/duplicates.html
+index e430223637af83e52a66ac0fbf90ba74782e8450..e859c48e8cabd0f30772f01758e08278e9f0f951 100644
+--- a/birix/templates/admin/birix/caobjects/duplicates.html
++++ b/birix/templates/admin/birix/caobjects/duplicates.html
+@@ -3,39 +3,147 @@
+ {% block extrastyle %}
+ {{ block.super }}
+ <style>
+-    #duplicates { max-width: 1500px; }
+-    #duplicates .filters, #duplicates .summary, #duplicates nav {
+-        display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px;
++    #duplicates {
++        max-width: 1500px;
++        container-type: inline-size;
++        --line: #d3dae0;
++        --panel: #f4f6f8;
++        --heading: #e7ebef;
++        --muted: #505f6c;
++        --ink: #1d4359;
++        --accent: #216b91;
++        --selection: #deeff9;
++        --warning: #835005;
++        --warning-bg: #fff3d4;
++    }
++    #duplicates .filters, #duplicates .summary, #duplicates nav, #duplicates .group-toggle,
++    #duplicates .key, #duplicates .scope, #duplicates .region, #duplicates .choice {
++        display: flex; align-items: center; flex-wrap: wrap; gap: 10px 18px;
+     }
+     #duplicates .filters {
+-        background: var(--darkened-bg); padding: 14px; gap: 8px; border: 1px solid var(--hairline-color);
+-    }
+-    #duplicates .filters input, #duplicates select { height: 36px; box-sizing: border-box; margin: 0; }
+-    #duplicates .filters input[type=search] {
+-        flex: 1 1 230px; min-width: 0; border: 1px solid var(--border-color); border-radius: 4px;
+-        padding: 6px 10px; background: var(--body-bg); color: var(--body-fg);
+-    }
+-    #duplicates .summary { margin: 18px 0 12px; }
+-    #duplicates .summary strong { font-size: 1.1rem; }
+-    #duplicates .table-wrap { overflow-x: auto; }
+-    #duplicates table { width: 100%; }
+-    #duplicates th, #duplicates td { padding: 10px 12px; vertical-align: middle; }
+-    #duplicates .group-title th { background: var(--darkened-bg); border-left: 3px solid var(--error-fg); }
+-    #duplicates .group-title strong { color: var(--error-fg); font-size: .95rem; }
+-    #duplicates .group-title span { margin-right: 20px; display: inline-block; }
+-    #duplicates .group-title .region { color: var(--error-fg); }
+-    #duplicates .object-name { min-width: 155px; overflow-wrap: anywhere; }
+-    #duplicates .client { min-width: 135px; overflow-wrap: anywhere; }
+-    #duplicates .imei { font-variant-numeric: tabular-nums; white-space: nowrap; }
+-    #duplicates .focus { background: var(--selected-row); }
+-    #duplicates nav { margin-top: 18px; }
+-    @media (max-width: 767px) {
++        padding: 16px 18px; gap: 14px; align-items: end;
++        border: 1px solid var(--line); border-radius: 10px; background: var(--body-bg);
++    }
++    #duplicates .filters label {
++        display: grid; flex: 1 1 155px; min-width: 0; gap: 7px;
++        color: var(--muted); font-weight: 600; font-size: .8125rem;
++    }
++    #duplicates .filters .search { flex: 3 1 310px; }
++    #duplicates .filters input, #duplicates select {
++        height: 40px; box-sizing: border-box; margin: 0; border-radius: 6px; font-size: .875rem;
++    }
++    #duplicates .filters input[type=search], #duplicates select {
++        width: 100%; min-width: 0; padding: 6px 10px;
++        color: var(--body-fg); background-color: var(--body-bg); border: 1px solid var(--border-color);
++    }
++    #duplicates .filters input[type=submit] { background: #286789; font-weight: bold; padding: 0 22px; }
++    #duplicates .filters input[type=submit]:hover { background: #184a66; }
++    #duplicates .filters a { line-height: 40px; }
++    #duplicates .summary { margin: 22px 0 16px; color: var(--muted); }
++    #duplicates .summary strong { font-size: 1.125rem; color: var(--body-fg); margin-left: 4px; }
++    #duplicates .duplicate-card {
++        border: 1px solid var(--line); border-radius: 12px; overflow: hidden;
++        background: var(--panel); margin-bottom: 24px;
++        transition: border-color .2s, box-shadow .22s, transform .22s ease-out;
++    }
++    #duplicates .group-toggle {
++        width: 100%; padding: 15px 20px; box-sizing: border-box; border: 0;
++        border-bottom: 1px solid var(--line); background: var(--heading); color: var(--muted);
++        font: inherit; text-align: left; transition: background-color .22s;
++    }
++    #duplicates .group-toggle:focus-visible { outline: 3px solid var(--accent); outline-offset: -4px; }
++    #duplicates .key { gap: 6px 12px; font-weight: 600; }
++    #duplicates .key strong { color: var(--error-fg); font-size: 1.2rem; overflow-wrap: anywhere; }
++    #duplicates .scope, #duplicates .region, #duplicates .choice { gap: 7px; font-weight: 600; font-size: .8125rem; }
++    #duplicates .scope.cross { color: var(--ink); }
++    #duplicates .region { padding: 5px 9px; background: var(--warning-bg); color: var(--warning); border-radius: 6px; }
++    #duplicates .choice { margin-left: auto; color: var(--accent); }
++    #duplicates .choice svg {
++        border: 1.5px solid currentColor; border-radius: 50%; background: var(--body-bg);
++        transition: background-color .18s, transform .25s;
++    }
++    #duplicates .choice path {
++        stroke: white; stroke-dasharray: 20; stroke-dashoffset: 20; transition: stroke-dashoffset .2s;
++    }
++    #duplicates .group-toggle:disabled .choice, #duplicates .choice .checked,
++    #duplicates .is-selected .choice .unchecked { display: none; }
++    #duplicates .is-selected .choice .checked { display: inline; }
++    #duplicates .is-selected .choice svg { background: #216b91; border-color: #216b91; transform: scale(1.12); }
++    #duplicates .is-selected .choice path { stroke-dashoffset: 0; }
++    #duplicates .interactive .duplicate-card, #duplicates .group-toggle:enabled { cursor: pointer; }
++    @media (hover: hover) {
++        #duplicates .interactive .duplicate-card:hover { border-color: var(--accent); }
++        #duplicates .duplicate-group tr:hover { background-color: var(--body-bg); }
++    }
++    #duplicates .duplicate-card.is-selected {
++        border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent), 0 7px 16px rgba(20,65,90,.13);
++        transform: translateY(-2px);
++    }
++    #duplicates .is-selected .group-toggle { background-color: var(--selection); }
++    #duplicates table { width: 100%; table-layout: fixed; border-collapse: collapse; }
++    #duplicates tr, #duplicates thead th { background: transparent; }
++    #duplicates th, #duplicates td {
++        padding: 14px 20px; line-height: 1.45; vertical-align: middle; text-align: left;
++        font-size: .9rem; overflow-wrap: anywhere; border: 0; box-sizing: border-box;
++    }
++    #duplicates thead th {
++        padding-top: 13px; padding-bottom: 9px; font-size: .75rem; color: var(--muted);
++        letter-spacing: .025em; font-weight: 600;
++    }
++    #duplicates tbody tr { border-top: 1px solid var(--line); transition: background-color .16s; }
++    #duplicates .object-name a { color: var(--accent); font-weight: 600; }
++    #duplicates .object-name a:hover { text-decoration: underline; }
++    #duplicates .imei, #duplicates .system-id { font-variant-numeric: tabular-nums; }
++    #duplicates .duplicate-group tr.focus { box-shadow: inset 4px 0 var(--accent); background: var(--selection); }
++    #duplicates nav { margin: 20px 0; }
++    #duplicates .monitoring-short { display: none; }
++
++    @container (max-width: 1320px) {
++        #duplicates .monitoring-label { display: none; }
++        #duplicates .monitoring-short { display: inline; }
++        #duplicates td, #duplicates th, #duplicates .group-toggle { padding-inline: 14px; }
++    }
++    @container (max-width: 1040px) {
++        #duplicates .filters .search { flex-basis: 100%; }
++    }
++    @container (max-width: 830px) {
++        #duplicates .group-toggle { gap: 10px 14px; padding: 14px; }
++        #duplicates .key { flex-basis: 100%; }
++        #duplicates .choice { margin-left: 0; }
+         #duplicates table, #duplicates tbody, #duplicates tr, #duplicates th { display: block; }
+         #duplicates thead { display: none; }
+-        #duplicates td { display: flex; padding: 3px 12px; border: 0; }
+-        #duplicates td::before { content: attr(data-label); min-width: 84px; color: var(--body-quiet-color); }
+-        #duplicates td:last-child { padding-bottom: 12px; }
+-        #duplicates .object-name { padding-bottom: 6px; border: 0; }
++        #duplicates .duplicate-group tr { padding: 12px 16px; }
++        #duplicates .duplicate-group tr:first-child { border-top: 0; }
++        #duplicates .object-name { padding: 0 0 7px; font-size: 1rem; }
++        #duplicates td { display: grid; grid-template-columns: 78px 1fr; gap: 8px; padding: 3px 0; }
++        #duplicates td::before { content: attr(data-label); color: var(--muted); }
++    }
++    @container (max-width: 550px) {
++        #duplicates .filters { padding: 12px; gap: 12px; }
++        #duplicates .filters label:not(.search) { flex: 1 1 135px; }
++        #duplicates .filters .search { flex: 1 1 100%; }
++        #duplicates .filters input[type=submit] { padding-inline: 16px; }
++        #duplicates .filters label { font-size: .75rem; }
++        #duplicates .group-toggle .choice { margin-left: auto; }
++        #duplicates .filters input, #duplicates select { font-size: .8125rem; }
++        #duplicates .summary { gap: 6px 12px; }
++    }
++    @media (prefers-reduced-motion: reduce) {
++        #duplicates .duplicate-card, #duplicates .duplicate-card * {
++            transition: none !important; transform: none !important;
++        }
++    }
++    html[data-theme="dark"] #duplicates {
++        --line: #45505a; --panel: #23282e; --heading: #323941; --muted: #c1cbd4;
++        --ink: #d6e5f1; --accent: #83d0f7; --selection: #1e3e52;
++        --warning: #ffda8b; --warning-bg: #483820;
++    }
++    @media (prefers-color-scheme: dark) {
++        html:not([data-theme="light"]) #duplicates {
++            --line: #45505a; --panel: #23282e; --heading: #323941; --muted: #c1cbd4;
++            --ink: #d6e5f1; --accent: #83d0f7; --selection: #1e3e52;
++            --warning: #ffda8b; --warning-bg: #483820;
++        }
+     }
+ </style>
+ {% endblock %}
+@@ -54,24 +162,32 @@
+         <p>Совпадения для объекта № {{ request.GET.object }} &nbsp; <a href="{{ report_url }}">Все дубли</a></p>
+     {% else %}
+     <form class="filters" method="get" action="{{ report_url }}">
+-        <input type="search" name="q" value="{{ request.GET.q }}" placeholder="Госномер, название, клиент, IMEI или ID" aria-label="Поиск по группе">
+-        <select name="scope" aria-label="Где найдено совпадение">
+-            <option value="">Все совпадения</option>
+-            <option value="same"{% if request.GET.scope == 'same' %} selected{% endif %}>В одной СМ</option>
+-            <option value="cross"{% if request.GET.scope == 'cross' %} selected{% endif %}>В разных СМ</option>
+-        </select>
+-        <select name="system" aria-label="Система мониторинга">
+-            <option value="">Все СМ</option>
+-            {% for id, name in systems %}
+-                <option value="{{ id }}"{% if request.GET.system == id %} selected{% endif %}>{{ name }}</option>
+-            {% endfor %}
+-        </select>
+-        <select name="kind" aria-label="Признак совпадения">
+-            <option value="">Все признаки</option>
+-            <option value="plate"{% if request.GET.kind == 'plate' %} selected{% endif %}>По госномеру</option>
+-            <option value="name"{% if request.GET.kind == 'name' %} selected{% endif %}>По названию</option>
+-            <option value="region"{% if request.GET.kind == 'region' %} selected{% endif %}>Проверить регион</option>
+-        </select>
++        <label class="search">Поиск
++            <input type="search" name="q" value="{{ request.GET.q }}" placeholder="Госномер, название, клиент, IMEI или ID">
++        </label>
++        <label>Сравнение
++            <select name="scope">
++                <option value="">Все совпадения</option>
++                <option value="same"{% if request.GET.scope == 'same' %} selected{% endif %}>В одной СМ</option>
++                <option value="cross"{% if request.GET.scope == 'cross' %} selected{% endif %}>В разных СМ</option>
++            </select>
++        </label>
++        <label>Система мониторинга
++            <select name="system">
++                <option value="">Все СМ</option>
++                {% for id, name in systems %}
++                    <option value="{{ id }}"{% if request.GET.system == id %} selected{% endif %}>{{ name }}</option>
++                {% endfor %}
++            </select>
++        </label>
++        <label>Признак
++            <select name="kind">
++                <option value="">Все признаки</option>
++                <option value="plate"{% if request.GET.kind == 'plate' %} selected{% endif %}>По госномеру</option>
++                <option value="name"{% if request.GET.kind == 'name' %} selected{% endif %}>По названию</option>
++                <option value="region"{% if request.GET.kind == 'region' %} selected{% endif %}>Проверить регион</option>
++            </select>
++        </label>
+         <input type="submit" value="Найти">
+         <a href="{{ report_url }}">Сбросить</a>
+     </form>
+@@ -82,34 +198,70 @@
+         <span>Объектов <strong>{{ object_count }}</strong></span>
+     </div>
+     {% if page %}
+-    <div class="table-wrap">
+-        <table>
+-            <thead>
+-                <tr><th>Название объекта</th><th>Система мониторинга</th><th>Клиент</th><th>IMEI</th><th>ID в СМ</th></tr>
+-            </thead>
+-            {% for group in page %}
+-            <tbody class="duplicate-group">
+-                <tr class="group-title">
+-                    <th colspan="5" scope="rowgroup">
+-                        <span>{{ group.match.reason }} · <strong>{{ group.match.plate|default:group.match.name }}</strong></span>
+-                        <span>{% if group.cross %}В разных СМ{% elif group.unknown_system %}СМ не указана{% else %}В одной СМ{% endif %}</span>
+-                        {% if group.match.missing_region %}<span class="region">Проверить регион — указан не у всех</span>{% endif %}
+-                    </th>
+-                </tr>
+-                {% for obj in group.members %}
+-                <tr{% if request.GET.object == obj.pk|stringformat:"s" %} class="focus"{% endif %}>
+-                    <th scope="row" class="object-name">
+-                        <a href="{% url 'admin:birix_caobjects_change' obj.pk %}">{{ obj.object_name }}</a>
+-                    </th>
+-                    <td data-label="СМ">{{ obj.sys_mon.mon_sys_name|default:"—" }}</td>
+-                    <td class="client" data-label="Клиент">{{ obj.contragent.ca_name|default:obj.owner_contragent|default:"—" }}</td>
+-                    <td class="imei" data-label="IMEI">{{ obj.imei|default:"—" }}</td>
+-                    <td data-label="ID в СМ">{{ obj.sys_mon_object_id|default:"—" }}</td>
+-                </tr>
+-                {% endfor %}
+-            </tbody>
+-            {% endfor %}
+-        </table>
++    <div class="groups">
++    {% for group in page %}
++        <section class="duplicate-card" aria-labelledby="match-{{ forloop.counter }}">
++            <button type="button" class="group-toggle" aria-pressed="false" disabled
++                    aria-label="Выделить группу {{ group.match.plate|default:group.match.name }}">
++                <span class="key" id="match-{{ forloop.counter }}">
++                    {{ group.match.reason }}
++                    <strong>{{ group.match.plate|default:group.match.name }}</strong>
++                </span>
++                {% if group.cross %}
++                    <span class="scope cross">
++                        <svg aria-hidden="true" width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
++                            <path d="M2 6h16l-4-4M18 14H2l4 4"/>
++                        </svg>
++                        В разных СМ
++                    </span>
++                {% elif group.unknown_system %}
++                    <span class="scope">СМ не указана</span>
++                {% else %}
++                    <span class="scope">В одной СМ</span>
++                {% endif %}
++                {% if group.match.missing_region %}
++                    <span class="region">
++                        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
++                            <path d="M10 2 19 18H1ZM10 8v4M10 15h.01"/>
++                        </svg>
++                        Регион указан не у всех
++                    </span>
++                {% endif %}
++                <span class="choice">
++                    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
++                        <path d="m5 10 3.5 3.5L15 7"/>
++                    </svg>
++                    <span class="unchecked">Выделить</span>
++                    <span class="checked">Выбрано</span>
++                </span>
++            </button>
++            <table aria-labelledby="match-{{ forloop.counter }}">
++                <colgroup>
++                    <col style="width:24%"><col style="width:15%"><col style="width:25%">
++                    <col style="width:15%"><col style="width:21%">
++                </colgroup>
++                <thead>
++                    <tr><th scope="col">Название объекта</th><th scope="col">
++                            <span class="monitoring-label">Система мониторинга</span><span class="monitoring-short">СМ</span>
++                        </th>
++                        <th scope="col">Клиент</th><th scope="col">IMEI</th><th scope="col">ID в СМ</th></tr>
++                </thead>
++                <tbody class="duplicate-group">
++                    {% for obj in group.members %}
++                    <tr{% if request.GET.object == obj.pk|stringformat:"s" %} class="focus"{% endif %}>
++                        <th scope="row" class="object-name">
++                            <a href="{% url 'admin:birix_caobjects_change' obj.pk %}">{{ obj.object_name }}</a>
++                        </th>
++                        <td data-label="СМ">{{ obj.sys_mon.mon_sys_name|default:"—" }}</td>
++                        <td class="client" data-label="Клиент">{{ obj.contragent.ca_name|default:obj.owner_contragent|default:"—" }}</td>
++                        <td class="imei" data-label="IMEI">{{ obj.imei|default:"—" }}</td>
++                        <td class="system-id" data-label="ID в СМ">{{ obj.sys_mon_object_id|default:"—" }}</td>
++                    </tr>
++                    {% endfor %}
++                </tbody>
++            </table>
++        </section>
++    {% endfor %}
+     </div>
+     {% if page.has_other_pages %}
+     <nav aria-label="Страницы групп">
+@@ -118,6 +270,36 @@
+         {% if page.has_next %}<a href="?page={{ page.next_page_number }}&amp;{{ query_string }}">Далее →</a>{% endif %}
+     </nav>
+     {% endif %}
++    <script>
++    (() => {
++        const groups = document.querySelector('#duplicates .groups');
++        groups.classList.add('interactive');
++        groups.querySelectorAll('.group-toggle').forEach(button => button.disabled = false);
++
++        function select(card) {
++            const previous = groups.querySelector('.is-selected');
++            if (previous) {
++                previous.classList.remove('is-selected');
++                previous.querySelector('.group-toggle').setAttribute('aria-pressed', 'false');
++            }
++            if (card && card !== previous) {
++                card.classList.add('is-selected');
++                card.querySelector('.group-toggle').setAttribute('aria-pressed', 'true');
++            }
++        }
++
++        groups.addEventListener('click', event => {
++            const card = event.target.closest('.duplicate-card');
++            if (!card || event.target.closest('a')) return;
++            // Не мешаем копировать IMEI, номер и ID мышью.
++            if (!event.target.closest('button') && !window.getSelection().isCollapsed) return;
++            select(card);
++        });
++        document.addEventListener('keydown', event => {
++            if (event.key === 'Escape' && !event.target.closest('form')) select(null);
++        });
++    })();
++    </script>
+     {% else %}
+         <p>Совпадений на абонентке не найдено.</p>
+     {% endif %}

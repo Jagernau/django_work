@@ -3,6 +3,7 @@ from django.contrib import messages
 from birix.sendmail import sendmailclient, sendmailmanager
 from birix.models import *
 from birix.diagnostic_vehicle import DiagnosticVehicles, ticket_object
+from birix.duplicate_admin import DuplicateAdminMixin, DuplicateFilter
 from django.core.exceptions import PermissionDenied
 from django.shortcuts import get_object_or_404
 from django.http import HttpResponse, HttpResponseRedirect, JsonResponse
@@ -408,7 +409,8 @@ class HasAdditionalStatusFilter(admin.SimpleListFilter):
             return queryset.filter(addition_status_id__isnull=True)
         return queryset
 
-class CaObjectsAdmin(LoginRequiredMixin,admin.ModelAdmin):
+class CaObjectsAdmin(DuplicateAdminMixin, LoginRequiredMixin, admin.ModelAdmin):
+    list_select_related = ('sys_mon', 'object_status', 'contragent')
 
     actions = ['download_excel',]
     readonly_fields = ('sys_mon', 'object_name', 'object_status', 'owner_contragent', 'owner_user', 'contragent', 'imei')
@@ -431,6 +433,7 @@ class CaObjectsAdmin(LoginRequiredMixin,admin.ModelAdmin):
             )
 
     list_filter = (
+            DuplicateFilter,
             "object_status",
             "sys_mon",
             AdditionalStatusFilter,

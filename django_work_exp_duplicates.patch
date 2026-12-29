@@ -1,0 +1,533 @@
+diff --git a/birix/admin.py b/birix/admin.py
+index 5bcaf87933450e347dd059ed3c26df781fd2bc4b..312561d0384e917b2c7b2b7a6d099f37a2c5b3bf 100644
+--- a/birix/admin.py
++++ b/birix/admin.py
+@@ -3,6 +3,7 @@ from django.contrib import messages
+ from birix.sendmail import sendmailclient, sendmailmanager
+ from birix.models import *
+ from birix.diagnostic_vehicle import DiagnosticVehicles, ticket_object
++from birix.duplicate_admin import DuplicateAdminMixin, DuplicateFilter
+ from django.core.exceptions import PermissionDenied
+ from django.shortcuts import get_object_or_404
+ from django.http import HttpResponse, HttpResponseRedirect, JsonResponse
+@@ -408,7 +409,8 @@ class HasAdditionalStatusFilter(admin.SimpleListFilter):
+             return queryset.filter(addition_status_id__isnull=True)
+         return queryset
+ 
+-class CaObjectsAdmin(LoginRequiredMixin,admin.ModelAdmin):
++class CaObjectsAdmin(DuplicateAdminMixin, LoginRequiredMixin, admin.ModelAdmin):
++    list_select_related = ('sys_mon', 'object_status', 'contragent')
+ 
+     actions = ['download_excel',]
+     readonly_fields = ('sys_mon', 'object_name', 'object_status', 'owner_contragent', 'owner_user', 'contragent', 'imei')
+@@ -431,6 +433,7 @@ class CaObjectsAdmin(LoginRequiredMixin,admin.ModelAdmin):
+             )
+ 
+     list_filter = (
++            DuplicateFilter,
+             "object_status",
+             "sys_mon",
+             AdditionalStatusFilter,
+diff --git a/birix/duplicate_admin.py b/birix/duplicate_admin.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..e02630ca4f43171603eefa17426ea4366981c2fa
+--- /dev/null
++++ b/birix/duplicate_admin.py
+@@ -0,0 +1,140 @@
++"""Подсветка в списке объектов и отдельная страница сверки в админке."""
++from django.contrib import admin
++from django.core.exceptions import PermissionDenied
++from django.core.paginator import Paginator
++from django.template.response import TemplateResponse
++from django.urls import path, reverse
++from django.utils.html import format_html
++
++from .object_duplicates import PLATE_LETTERS, ObjectDuplicates, normalize
++
++ACTIVE = 3
++
++
++class DuplicateFilter(admin.SimpleListFilter):
++    title = 'Дубли на абонентке'
++    parameter_name = 'duplicates'
++
++    def lookups(self, request, model_admin):
++        self.ids = model_admin.get_duplicates(request).ids
++        return (('yes', 'Только дубли'), ('no', 'Без дублей'))
++
++    def queryset(self, request, queryset):
++        if self.value() == 'yes':
++            return queryset.filter(pk__in=self.ids)
++        if self.value() == 'no':
++            return queryset.exclude(pk__in=self.ids)
++        return queryset
++
++
++def matches_search(query, group, objects):
++    plate_query = query.translate(PLATE_LETTERS).replace(' ', '').replace('/', '')
++    if not query or query in group.name or (plate_query and plate_query in group.plate):
++        return True
++    for obj in objects:
++        fields = (obj.object_name, obj.imei, obj.sys_mon_object_id, str(obj.pk),
++                  obj.contragent and obj.contragent.ca_name, obj.owner_contragent,
++                  obj.sys_mon and obj.sys_mon.mon_sys_name)
++        if any(query in normalize(value) for value in fields):
++            return True
++    return False
++
++
++class DuplicateAdminMixin:
++    def get_duplicates(self, request):
++        # Ищем во всей доступной выборке до фильтров, поиска и разбивки на страницы.
++        # ModelAdmin общий для пользователей, поэтому результат живет только в request.
++        if not hasattr(request, '_ca_duplicates'):
++            rows = (self.get_queryset(request).filter(object_status_id=ACTIVE)
++                    .order_by().values_list('pk', 'object_name').iterator())
++            request._ca_duplicates = ObjectDuplicates(rows)
++        return request._ca_duplicates
++
++    def get_list_display(self, request):
++        # Оставляем исходный list_display для действия download_excel.
++        return tuple('duplicate_name' if field == 'object_name' else field
++                     for field in super().get_list_display(request))
++
++    def get_changelist_instance(self, request):
++        cl = super().get_changelist_instance(request)
++        duplicates = self.get_duplicates(request)
++        cl.duplicate_count = len(duplicates.ids)
++        url = reverse('admin:birix_caobjects_duplicates')
++        for obj in cl.result_list:
++            if obj.pk in duplicates.ids:
++                obj.duplicate_url = f'{url}?object={obj.pk}'
++        return cl
++
++    @admin.display(description='Название объекта', ordering='object_name')
++    def duplicate_name(self, obj):
++        if not getattr(obj, 'duplicate_url', None):
++            return obj.object_name
++        return format_html(
++            '<a class="object-duplicate" href="{}" title="Сравнить объекты">'
++            '{} <span>Возможный дубль</span></a>', obj.duplicate_url, obj.object_name,
++        )
++
++    def get_urls(self):
++        return [
++            path('duplicates/', self.admin_site.admin_view(self.duplicates_view),
++                 name='birix_caobjects_duplicates'),
++        ] + super().get_urls()
++
++    def duplicates_view(self, request):
++        if not self.has_view_or_change_permission(request):
++            raise PermissionDenied
++        duplicates = self.get_duplicates(request)
++        objects = (self.get_queryset(request)
++                   .filter(pk__in=duplicates.ids, object_status_id=ACTIVE)
++                   .select_related('sys_mon', 'contragent')
++                   .only('object_name', 'imei', 'sys_mon_object_id', 'owner_contragent',
++                         'sys_mon__mon_sys_name', 'contragent__ca_name'))
++        by_pk = {obj.pk: obj for obj in objects}
++        systems = {str(obj.sys_mon_id): obj.sys_mon.mon_sys_name for obj in by_pk.values()
++                   if obj.sys_mon}
++        params = request.GET
++        query = normalize(params.get('q'))
++        groups = []
++        visible_ids = set()
++        for group in duplicates.groups:
++            members = [by_pk[pk] for pk in sorted(group.ids) if pk in by_pk]
++            if len(members) < 2:
++                continue
++            system_ids = {obj.sys_mon_id for obj in members}
++            cross = len(system_ids - {None}) > 1
++            if params.get('scope') == 'cross' and not cross:
++                continue
++            if params.get('scope') == 'same' and (cross or None in system_ids):
++                continue
++            if params.get('kind') == 'plate' and not group.plate:
++                continue
++            if params.get('kind') == 'name' and not group.name:
++                continue
++            if params.get('kind') == 'region' and not group.missing_region:
++                continue
++            # При выборе одного объекта, клиента или СМ сохраняем всю группу.
++            if params.get('object') and not any(str(o.pk) == params['object'] for o in members):
++                continue
++            if params.get('system') and not any(str(o.sys_mon_id) == params['system'] for o in members):
++                continue
++            if not matches_search(query, group, members):
++                continue
++            visible_ids.update(o.pk for o in members)
++            groups.append({'match': group, 'members': members, 'cross': cross,
++                           'unknown_system': None in system_ids})
++
++        groups.sort(key=lambda g: (not g['cross'], g['match'].plate or g['match'].name))
++        page = Paginator(groups, 20).get_page(params.get('page'))
++        filters = params.copy()
++        filters.pop('page', None)
++        request.current_app = self.admin_site.name
++        return TemplateResponse(request, 'admin/birix/caobjects/duplicates.html', {
++            **self.admin_site.each_context(request),
++            'title': 'Возможные дубли на абонентке',
++            'opts': self.model._meta,
++            'page': page,
++            'query_string': filters.urlencode(),
++            'systems': sorted(systems.items(), key=lambda item: item[1] or ''),
++            'object_count': len(visible_ids),
++            'cross_count': sum(g['cross'] for g in groups),
++        })
+diff --git a/birix/object_duplicates.py b/birix/object_duplicates.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..a29d44afd051b1884264a3c33dacf1a646279e3d
+--- /dev/null
++++ b/birix/object_duplicates.py
+@@ -0,0 +1,79 @@
++"""Поиск возможных дублей по названиям объектов из разных СМ."""
++import re
++from collections import defaultdict
++from dataclasses import dataclass
++
++# В СМ встречаются и латинские буквы, и кириллица в одном госномере.
++PLATE_LETTERS = str.maketrans('ABEKMHOPCTYX', 'АВЕКМНОРСТУХ')
++_LETTER = '[АВЕКМНОРСТУХ]'
++_SEP = r'[.\s-]*'
++_PAIR = rf'{_LETTER}{_SEP}{_LETTER}'
++# Автомобиль, спецтехника, прицеп. Слитное написание с маркой вроде
++# КамАЗО905АН допускаем для обычного компактного автомобильного номера.
++_PLATE = re.compile(
++    rf'((?<![А-ЯЁA-Z0-9])(?:{_LETTER}{_SEP}[0-9]{{3}}{_SEP}{_PAIR}'
++    rf'|[0-9]{{4}}{_SEP}{_PAIR}|{_PAIR}{_SEP}[0-9]{{4}})'
++    rf'|{_LETTER}[0-9]{{3}}{_LETTER}{{2}})'
++    # Регион может идти через пробел, слэш, в скобках или перед RUS.
++    # Суффикс клиента вроде _2216 не должен давать регион 221.
++    r'(?:[./\s_-]*\(?([0-9]{2,3})(?![0-9])|(?![А-ЯЁA-Z0-9]))'
++)
++
++
++def normalize(value):
++    return re.sub(r'[\s_-]+', ' ', (value or '').upper()).strip()
++
++
++def plates(name):
++    text = name.upper().translate(PLATE_LETTERS)
++    for match in _PLATE.finditer(text):
++        yield re.sub(r'[.\s-]+', '', match[1]), match[2] or ''
++
++
++@dataclass
++class DuplicateGroup:
++    ids: frozenset
++    plate: str = ''
++    name: str = ''
++    missing_region: bool = False
++
++    @property
++    def reason(self):
++        if self.plate and self.name:
++            return 'Госномер и название'
++        return 'Госномер' if self.plate else 'Название'
++
++
++class ObjectDuplicates:
++    """На входе пары (id, название) доступных объектов на абонентке."""
++
++    def __init__(self, rows):
++        by_plate = defaultdict(lambda: defaultdict(set))
++        by_name = defaultdict(set)
++        for pk, name in rows:
++            key = normalize(name)
++            if not any(char.isalnum() for char in key):
++                continue
++            by_name[key].add(pk)
++            for core, region in plates(name):
++                by_plate[core][region].add(pk)
++
++        # Одинаковые составы по двум признакам показываем одной группой.
++        groups = {}
++        for core, regions in by_plate.items():
++            unknown = regions.pop('', set())
++            # Если номер в одном названии повторен, предпочитаем полный.
++            unknown.difference_update(*regions.values())
++            # При двух известных регионах запись без региона можно сверить
++            # с каждым отдельно, но она не объединяет разные полные номера.
++            for region, known in (regions or {'': set()}).items():
++                ids = frozenset(known | unknown)
++                if len(ids) > 1:
++                    groups[ids] = DuplicateGroup(ids, core + region, missing_region=bool(unknown))
++        for name, members in by_name.items():
++            if len(members) > 1:
++                ids = frozenset(members)
++                groups.setdefault(ids, DuplicateGroup(ids)).name = name
++
++        self.groups = list(groups.values())
++        self.ids = {pk for group in self.groups for pk in group.ids}
+diff --git a/birix/templates/admin/birix/caobjects/change_list.html b/birix/templates/admin/birix/caobjects/change_list.html
+new file mode 100644
+index 0000000000000000000000000000000000000000..0cbaf39f8cc19b30dc6280240c963c89bd83ca7d
+--- /dev/null
++++ b/birix/templates/admin/birix/caobjects/change_list.html
+@@ -0,0 +1,25 @@
++{% extends "admin/change_list.html" %}
++
++{% block extrastyle %}
++{{ block.super }}
++<style>
++    #result_list a.object-duplicate { color: var(--error-fg); font-weight: bold; }
++    #result_list a.object-duplicate:hover { text-decoration: underline; }
++    .object-duplicate span { display: block; font-size: .75rem; font-weight: normal; }
++    #result_list tbody tr:has(.object-duplicate) > * { background-color: rgba(215, 25, 45, .09); }
++    #result_list tbody tr:has(.object-duplicate) > :first-child { box-shadow: inset 3px 0 var(--error-fg); }
++    .object-tools a.duplicates-link { background: #ad2431; }
++    .object-tools a.duplicates-link:hover { background: #8d1c28; }
++</style>
++{% endblock %}
++
++{% block object-tools-items %}
++{% if not is_popup %}
++<li>
++    <a class="duplicates-link" href="{% url 'admin:birix_caobjects_duplicates' %}">
++        Дубли на абонентке ({{ cl.duplicate_count }})
++    </a>
++</li>
++{% endif %}
++{{ block.super }}
++{% endblock %}
+diff --git a/birix/templates/admin/birix/caobjects/duplicates.html b/birix/templates/admin/birix/caobjects/duplicates.html
+new file mode 100644
+index 0000000000000000000000000000000000000000..e430223637af83e52a66ac0fbf90ba74782e8450
+--- /dev/null
++++ b/birix/templates/admin/birix/caobjects/duplicates.html
+@@ -0,0 +1,125 @@
++{% extends "admin/base_site.html" %}
++
++{% block extrastyle %}
++{{ block.super }}
++<style>
++    #duplicates { max-width: 1500px; }
++    #duplicates .filters, #duplicates .summary, #duplicates nav {
++        display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px;
++    }
++    #duplicates .filters {
++        background: var(--darkened-bg); padding: 14px; gap: 8px; border: 1px solid var(--hairline-color);
++    }
++    #duplicates .filters input, #duplicates select { height: 36px; box-sizing: border-box; margin: 0; }
++    #duplicates .filters input[type=search] {
++        flex: 1 1 230px; min-width: 0; border: 1px solid var(--border-color); border-radius: 4px;
++        padding: 6px 10px; background: var(--body-bg); color: var(--body-fg);
++    }
++    #duplicates .summary { margin: 18px 0 12px; }
++    #duplicates .summary strong { font-size: 1.1rem; }
++    #duplicates .table-wrap { overflow-x: auto; }
++    #duplicates table { width: 100%; }
++    #duplicates th, #duplicates td { padding: 10px 12px; vertical-align: middle; }
++    #duplicates .group-title th { background: var(--darkened-bg); border-left: 3px solid var(--error-fg); }
++    #duplicates .group-title strong { color: var(--error-fg); font-size: .95rem; }
++    #duplicates .group-title span { margin-right: 20px; display: inline-block; }
++    #duplicates .group-title .region { color: var(--error-fg); }
++    #duplicates .object-name { min-width: 155px; overflow-wrap: anywhere; }
++    #duplicates .client { min-width: 135px; overflow-wrap: anywhere; }
++    #duplicates .imei { font-variant-numeric: tabular-nums; white-space: nowrap; }
++    #duplicates .focus { background: var(--selected-row); }
++    #duplicates nav { margin-top: 18px; }
++    @media (max-width: 767px) {
++        #duplicates table, #duplicates tbody, #duplicates tr, #duplicates th { display: block; }
++        #duplicates thead { display: none; }
++        #duplicates td { display: flex; padding: 3px 12px; border: 0; }
++        #duplicates td::before { content: attr(data-label); min-width: 84px; color: var(--body-quiet-color); }
++        #duplicates td:last-child { padding-bottom: 12px; }
++        #duplicates .object-name { padding-bottom: 6px; border: 0; }
++    }
++</style>
++{% endblock %}
++
++{% block breadcrumbs %}
++<div class="breadcrumbs">
++    <a href="{% url 'admin:index' %}">Главная</a> &rsaquo;
++    <a href="{% url 'admin:birix_caobjects_changelist' %}">Объекты</a> &rsaquo; Дубли
++</div>
++{% endblock %}
++
++{% block content %}
++<div id="duplicates">
++    {% url 'admin:birix_caobjects_duplicates' as report_url %}
++    {% if request.GET.object %}
++        <p>Совпадения для объекта № {{ request.GET.object }} &nbsp; <a href="{{ report_url }}">Все дубли</a></p>
++    {% else %}
++    <form class="filters" method="get" action="{{ report_url }}">
++        <input type="search" name="q" value="{{ request.GET.q }}" placeholder="Госномер, название, клиент, IMEI или ID" aria-label="Поиск по группе">
++        <select name="scope" aria-label="Где найдено совпадение">
++            <option value="">Все совпадения</option>
++            <option value="same"{% if request.GET.scope == 'same' %} selected{% endif %}>В одной СМ</option>
++            <option value="cross"{% if request.GET.scope == 'cross' %} selected{% endif %}>В разных СМ</option>
++        </select>
++        <select name="system" aria-label="Система мониторинга">
++            <option value="">Все СМ</option>
++            {% for id, name in systems %}
++                <option value="{{ id }}"{% if request.GET.system == id %} selected{% endif %}>{{ name }}</option>
++            {% endfor %}
++        </select>
++        <select name="kind" aria-label="Признак совпадения">
++            <option value="">Все признаки</option>
++            <option value="plate"{% if request.GET.kind == 'plate' %} selected{% endif %}>По госномеру</option>
++            <option value="name"{% if request.GET.kind == 'name' %} selected{% endif %}>По названию</option>
++            <option value="region"{% if request.GET.kind == 'region' %} selected{% endif %}>Проверить регион</option>
++        </select>
++        <input type="submit" value="Найти">
++        <a href="{{ report_url }}">Сбросить</a>
++    </form>
++    {% endif %}
++    <div class="summary">
++        <span>Групп <strong>{{ page.paginator.count }}</strong></span>
++        <span>Из них в разных СМ <strong>{{ cross_count }}</strong></span>
++        <span>Объектов <strong>{{ object_count }}</strong></span>
++    </div>
++    {% if page %}
++    <div class="table-wrap">
++        <table>
++            <thead>
++                <tr><th>Название объекта</th><th>Система мониторинга</th><th>Клиент</th><th>IMEI</th><th>ID в СМ</th></tr>
++            </thead>
++            {% for group in page %}
++            <tbody class="duplicate-group">
++                <tr class="group-title">
++                    <th colspan="5" scope="rowgroup">
++                        <span>{{ group.match.reason }} · <strong>{{ group.match.plate|default:group.match.name }}</strong></span>
++                        <span>{% if group.cross %}В разных СМ{% elif group.unknown_system %}СМ не указана{% else %}В одной СМ{% endif %}</span>
++                        {% if group.match.missing_region %}<span class="region">Проверить регион — указан не у всех</span>{% endif %}
++                    </th>
++                </tr>
++                {% for obj in group.members %}
++                <tr{% if request.GET.object == obj.pk|stringformat:"s" %} class="focus"{% endif %}>
++                    <th scope="row" class="object-name">
++                        <a href="{% url 'admin:birix_caobjects_change' obj.pk %}">{{ obj.object_name }}</a>
++                    </th>
++                    <td data-label="СМ">{{ obj.sys_mon.mon_sys_name|default:"—" }}</td>
++                    <td class="client" data-label="Клиент">{{ obj.contragent.ca_name|default:obj.owner_contragent|default:"—" }}</td>
++                    <td class="imei" data-label="IMEI">{{ obj.imei|default:"—" }}</td>
++                    <td data-label="ID в СМ">{{ obj.sys_mon_object_id|default:"—" }}</td>
++                </tr>
++                {% endfor %}
++            </tbody>
++            {% endfor %}
++        </table>
++    </div>
++    {% if page.has_other_pages %}
++    <nav aria-label="Страницы групп">
++        {% if page.has_previous %}<a href="?page={{ page.previous_page_number }}&amp;{{ query_string }}">← Назад</a>{% endif %}
++        <span>Страница {{ page.number }} из {{ page.paginator.num_pages }}</span>
++        {% if page.has_next %}<a href="?page={{ page.next_page_number }}&amp;{{ query_string }}">Далее →</a>{% endif %}
++    </nav>
++    {% endif %}
++    {% else %}
++        <p>Совпадений на абонентке не найдено.</p>
++    {% endif %}
++</div>
++{% endblock %}
+diff --git a/birix/test_object_duplicates.py b/birix/test_object_duplicates.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..2a9819ccfd468dd37a4b92652c92cfe21656e003
+--- /dev/null
++++ b/birix/test_object_duplicates.py
+@@ -0,0 +1,104 @@
++from unittest.mock import patch
++
++from django.contrib import admin
++from django.contrib.auth.models import User
++from django.core.exceptions import PermissionDenied
++from django.test import RequestFactory, SimpleTestCase, override_settings
++from django.urls import reverse
++
++from .models import CaObjects, MonitoringSystem
++from .object_duplicates import ObjectDuplicates, plates
++
++
++class ObjectDuplicatesTests(SimpleTestCase):
++    def groups(self, *names):
++        return ObjectDuplicates(enumerate(names, 1)).groups
++
++    def test_normalize_plate_and_keep_leading_zeros(self):
++        group, = self.groups('ГАЗ а 012 вC-152', 'A012BC152_2216', 'А120ВС152')
++        self.assertEqual(group.plate, 'А012ВС152')
++        self.assertEqual(group.ids, {1, 2})
++        self.assertFalse(group.missing_region)
++
++    def test_different_explicit_regions(self):
++        for name in ('Т901АК52', 'Т901АК/52', 'Т901АК(52)', 'Т901АК 52RUS',
++                     'КамАЗТ901АК 52', 'Т901АК52 Т901АК'):
++            with self.subTest(name=name):
++                self.assertFalse(self.groups('Т901АК152', name))
++
++    def test_missing_region_does_not_merge_conflicting_full_plates(self):
++        groups = self.groups('Т901АК152', 'Т901АК52', 'Т901АК_2216')
++        self.assertEqual({g.plate: g.ids for g in groups},
++                         {'Т901АК152': {1, 3}, 'Т901АК52': {2, 3}})
++        self.assertTrue(all(g.missing_region for g in groups))
++
++    def test_same_name_and_plate_count_once(self):
++        group, = self.groups('Ford Focus с533но', 'FORD_focus  С533НО')
++        self.assertEqual(group.reason, 'Госномер и название')
++        self.assertTrue(group.missing_region)
++
++    def test_match_whole_names_and_ignore_empty_values(self):
++        group, = self.groups(' ТГМ 23 ', 'тгм-23', 'ТГМ 230', '', ' ', None, None, '-', '-')
++        self.assertEqual(group.ids, {1, 2})
++        self.assertEqual(group.reason, 'Название')
++
++    def test_multiple_plates_and_special_equipment(self):
++        self.assertEqual(list(plates('КамАЗА123ВС52/ТЕ5731 54')),
++                         [('А123ВС', '52'), ('ТЕ5731', '54')])
++        group, = self.groups('парк_5323АА52', 'трактор 5323 АА')
++        self.assertEqual(group.plate, '5323АА52')
++        self.assertFalse(self.groups('Т901АК Т901АК'))
++
++
++class ObjectDuplicatesAdminTests(SimpleTestCase):
++    def setUp(self):
++        self.model_admin = admin.site._registry[CaObjects]
++        self.url = reverse('admin:birix_caobjects_duplicates')
++        self.request = RequestFactory().get(self.url)
++        self.request.user = User(is_active=True, is_staff=True, is_superuser=True)
++
++    def test_object_permissions_before_queries(self):
++        self.request.user.is_superuser = False
++        self.request.user._perm_cache = set()
++        with self.assertRaises(PermissionDenied):
++            self.model_admin.duplicates_view(self.request)
++
++    def test_only_active_objects_and_one_lookup_per_request(self):
++        with patch.object(self.model_admin, 'get_queryset') as queryset:
++            active = queryset.return_value.filter.return_value
++            active.order_by.return_value.values_list.return_value.iterator.return_value = [
++                (1, 'а123вс52'), (2, 'КАМАЗ А123ВС52'), (3, 'УАЗ'),
++            ]
++            self.assertEqual(self.model_admin.get_duplicates(self.request).ids, {1, 2})
++            self.model_admin.get_duplicates(self.request)
++            queryset.assert_called_once_with(self.request)
++            queryset.return_value.filter.assert_called_once_with(object_status_id=3)
++            self.model_admin.get_duplicates(RequestFactory().get(self.url))
++            self.assertEqual(queryset.call_count, 2)
++
++    @override_settings(STATICFILES_STORAGE='django.contrib.staticfiles.storage.StaticFilesStorage')
++    def test_filter_keeps_other_system_and_card_links(self):
++        self.request.GET = self.request.GET.copy()
++        self.request.GET.update({'scope': 'cross', 'system': '1', 'q': 'КАМАЗ'})
++        vehicles = [
++            CaObjects(pk=10, object_name='КАМАЗ А123ВС52',
++                      sys_mon=MonitoringSystem(pk=1, mon_sys_name='СМ 1')),
++            CaObjects(pk=20, object_name='А123ВС52',
++                      sys_mon=MonitoringSystem(pk=2, mon_sys_name='СМ 2')),
++        ]
++        duplicates = ObjectDuplicates((obj.pk, obj.object_name) for obj in vehicles)
++        with patch.object(self.model_admin, 'get_duplicates', return_value=duplicates), \
++                patch.object(self.model_admin, 'get_queryset') as queryset:
++            filtered = queryset.return_value.filter.return_value
++            filtered.select_related.return_value.only.return_value = vehicles
++            response = self.model_admin.duplicates_view(self.request).render()
++        self.assertEqual(response.context_data['object_count'], 2)
++        for obj in vehicles:
++            self.assertContains(response, reverse('admin:birix_caobjects_change', args=[obj.pk]))
++
++    def test_label_escapes_name_and_keeps_excel_field(self):
++        obj = CaObjects(pk=1, object_name='<Тест>')
++        obj.duplicate_url = self.url + '?object=1'
++        self.assertIn('&lt;Тест&gt;', self.model_admin.duplicate_name(obj))
++        self.assertIn('duplicate_name', self.model_admin.get_list_display(self.request))
++        self.assertIn('object_name', self.model_admin.list_display)
