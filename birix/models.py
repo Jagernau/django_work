@@ -902,6 +902,40 @@ class DevicesCommands(models.Model):
 
 
 class DevicesDiagnostics(models.Model):
+    # Не FK: объект может быть удален, переименован или перенесен в другую СМ.
+    # Для старых записей NULL не заполняется при редактировании.
+    vehicle_snapshot = models.JSONField(null=True, editable=False, verbose_name='ТС при диагностике')
+
+    def save(self, *args, **kwargs):
+        if self._state.adding and self.vehicle_snapshot is None:
+            from .diagnostic_vehicle import DiagnosticVehicles
+            self.vehicle_snapshot = DiagnosticVehicles(self.device).snapshot()
+        super().save(*args, **kwargs)
+
+    @property
+    def monitoring_system(self):
+        data = self.vehicle_snapshot
+        if data is not None:
+            if not data.get('object_id'):
+                return 'Не определена'
+            return data.get('system_name') or 'Не указана'
+        # У старых диагностик без снимка доступна только СМ терминала.
+        system = self.device.sys_mon
+        name = (system.mon_sys_name or '').strip() if system else ''
+        return name or 'Не указана'
+
+    @property
+    def vehicle_name(self):
+        data = self.vehicle_snapshot
+        if data is None:
+            return 'Не зафиксировано'
+        if data.get('object_id'):
+            return data.get('object_name') or f"Объект № {data['object_id']}"
+        return {
+            'no_imei': 'IMEI не указан',
+            'no_match': 'По IMEI объекты не найдены',
+            'unknown': 'Не удалось определить ТС',
+        }.get(data.get('selection'), 'Не зафиксировано')
 
     class DeviceBringChoices(models.IntegerChoices):
         from_CLIENT = 0, 'от Клиента'

@@ -1,0 +1,48 @@
+{% extends "admin/change_form.html" %}
+
+{% block admin_change_form_document_ready %}
+{{ block.super }}
+{% if add %}
+{{ adminform.form.vehicle_systems|json_script:"diagnostic-systems" }}
+<script>
+django.jQuery(function ($) {
+    const device = document.getElementById('id_device');
+    const vehicle = document.getElementById('id_vehicle_choice');
+    const system = document.getElementById('diagnostic-system');
+    if (!device || !vehicle) return;
+
+    const url = "{% url 'admin:birix_devicesdiagnostics_vehicle_options' 0 %}";
+    let systems = JSON.parse(document.getElementById('diagnostic-systems').textContent);
+    let pending;
+    function showSystem() {
+        if (system) system.textContent = (systems && systems[vehicle.value]) || '—';
+        vehicle.required = vehicle.options.length > 1 && vehicle.options[0].value === '';
+    }
+    function refreshVehicles() {
+        if (pending) pending.abort();
+        systems = null;
+        const prompt = device.value ? 'Ищем объекты по IMEI…' : 'Сначала выберите терминал';
+        vehicle.replaceChildren(new Option(prompt, ''));
+        showSystem();
+        if (!device.value) return;
+        pending = $.getJSON(url.replace(/0\/$/, device.value + '/'))
+            .done(function (result) {
+                systems = result.systems;
+                vehicle.replaceChildren(...result.choices.map(([key, label]) => new Option(label, key)));
+                showSystem();
+            })
+            .fail(function (_, reason) {
+                if (reason !== 'abort') {
+                    vehicle.replaceChildren(new Option('Не удалось загрузить список. Повторите выбор терминала.', ''));
+                }
+            });
+    }
+    $(device).on('change', refreshVehicles);
+    $(vehicle).on('change', showSystem);
+    // При повторном показе формы сервер уже восстановил варианты и выбор.
+    if (device.value && !systems) refreshVehicles();
+    else showSystem();
+});
+</script>
+{% endif %}
+{% endblock %}

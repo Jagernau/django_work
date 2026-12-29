@@ -1,0 +1,710 @@
+diff --git a/birix/admin.py b/birix/admin.py
+index 1bb779fe423b0fe21a5e358bd196b40873a0db1e..5bcaf87933450e347dd059ed3c26df781fd2bc4b 100644
+--- a/birix/admin.py
++++ b/birix/admin.py
+@@ -2,6 +2,9 @@ from django.contrib import admin
+ from django.contrib import messages
+ from birix.sendmail import sendmailclient, sendmailmanager
+ from birix.models import *
++from birix.diagnostic_vehicle import DiagnosticVehicles, ticket_object
++from django.core.exceptions import PermissionDenied
++from django.shortcuts import get_object_or_404
+ from django.http import HttpResponse, HttpResponseRedirect, JsonResponse
+ from django.contrib.auth.mixins import LoginRequiredMixin
+ import openpyxl
+@@ -1591,30 +1594,78 @@ class SensorVendorAdmin(admin.ModelAdmin):
+     date_hierarchy = 'transfer_date'"""
+ 
+ class DeviceDiagnosticForm(forms.ModelForm):
++    vehicle_systems = None
++    vehicle_choice = forms.CharField(
++        label='ТС, с которого снят блок', required=False,
++        widget=forms.Select(
++            attrs={'style': 'max-width: 100%'},
++            choices=[('', 'Сначала выберите терминал')],
++        ),
++    )
++
+     class Meta:
+         model = DevicesDiagnostics
+         fields = '__all__'
+-    
+-    def init(self, *args, **kwargs):
+-        super().init(*args, **kwargs)
+-        # Группировка полей для лучшего отображения
+-        for field_name in self.fields:
+-            if field_name.endswith('_comment'):
+-                self.fields[field_name].widget.attrs.update({
+-                    'style': 'width: 250px; margin-left: 10px; vertical-align: middle;'
+-                })
+-            elif field_name.endswith('_check'):
+-                self.fields[field_name].widget.attrs.update({
+-                    'style': 'vertical-align: middle; margin-right: 5px;'
+-                })
++
++    def clean(self):
++        data = super().clean()
++        device = data.get('device')
++        if not device:
++            return data
++        if device.contragent_id is None and (self.instance._state.adding or 'device' in self.changed_data):
++            self.add_error('device', 'В карточке терминала не указан клиент.')
++        if not self.instance._state.adding:
++            return data
++        # Всегда проверяем IMEI, набор объектов и статус заново при POST.
++        vehicles = DiagnosticVehicles(device)
++        self.fields['vehicle_choice'].widget.choices = vehicles.choices()
++        self.vehicle_systems = vehicles.systems()
++        try:
++            self.instance.vehicle_snapshot = vehicles.snapshot(data.get('vehicle_choice', ''))
++        except ValidationError as error:
++            self.add_error('vehicle_choice', error)
++        return data
+ 
+ 
+ class DeviceDiagnosicAdmin(admin.ModelAdmin):
+     form = DeviceDiagnosticForm
++    list_select_related = ('device__contragent', 'device__sys_mon', 'programmer')
++
++    def get_urls(self):
++        return [
++            path('vehicle-options/<int:device_id>/', self.admin_site.admin_view(self.vehicle_options),
++                 name='birix_devicesdiagnostics_vehicle_options'),
++        ] + super().get_urls()
++
++    def vehicle_options(self, request, device_id):
++        terminals = self.admin_site._registry[Devices]
++        if not self.has_add_permission(request) or not terminals.has_view_permission(request):
++            raise PermissionDenied
++        device = get_object_or_404(terminals.get_queryset(request), pk=device_id)
++        vehicles = DiagnosticVehicles(device)
++        return JsonResponse({'choices': vehicles.choices(), 'systems': vehicles.systems()})
++
++    def get_readonly_fields(self, request, obj=None):
++        fields = ('get_imei', 'get_monitoring_system', 'get_vehicle', 'print_button')
++        if obj and obj.vehicle_snapshot is not None:
++            return fields + ('device',)
++        return fields
++
++    @admin.display(description='Система мониторинга')
++    def get_monitoring_system(self, obj):
++        if not obj or not obj.pk:
++            return format_html('<span id="diagnostic-system" aria-live="polite">{}</span>', '—')
++        return obj.monitoring_system
++
++    @admin.display(description='ТС (объект в СМ)')
++    def get_vehicle(self, obj):
++        return obj.vehicle_name
+     
+     list_display = (
+         "device",
+         "get_imei",
++        "get_monitoring_system",
++        "get_vehicle",
+         "get_klient",
+         "programmer",
+         "print_button",
+@@ -1643,6 +1694,9 @@ class DeviceDiagnosicAdmin(admin.ModelAdmin):
+         ('Основная информация', {
+             'fields': (
+                 'device',
++                ('get_imei', 'get_monitoring_system'),
++                'get_vehicle',
++                'print_button',
+                 'programmer',
+                 'brought',
+                 'whom_tranfer',
+@@ -1687,6 +1741,8 @@ class DeviceDiagnosicAdmin(admin.ModelAdmin):
+         ('Основная информация', {
+             'fields': (
+                 'device',
++                'vehicle_choice',
++                'get_monitoring_system',
+                 'programmer',
+                 'brought',
+                 'whom_tranfer',
+@@ -1726,14 +1782,6 @@ class DeviceDiagnosicAdmin(admin.ModelAdmin):
+         }),
+         )
+ 
+-    def change_view(self, request, object_id, form_url='', extra_context=None):
+-        """Добавляем кнопку печати в контекст"""
+-        extra_context = extra_context or {}
+-        obj = self.get_object(request, object_id)
+-        if obj:
+-            extra_context['print_url'] = reverse('print_diagnostic', args=[object_id])
+-        return super().change_view(request, object_id, form_url, extra_context)
+-
+     def get_fieldsets(self, request, obj=None):
+         if not obj:
+             return self.add_fieldsets
+@@ -1770,6 +1818,8 @@ class DeviceDiagnosicAdmin(admin.ModelAdmin):
+     get_klient.short_description = 'Клиент'
+ 
+     def get_imei(self, obj):
++        if obj.vehicle_snapshot is not None:
++            return obj.vehicle_snapshot.get('imei') or '—'
+         return obj.device.device_imei
+ 
+     get_imei.short_description = 'IMEI'
+@@ -1777,12 +1827,6 @@ class DeviceDiagnosicAdmin(admin.ModelAdmin):
+     def save_model(self, request, obj, form, change):
+         """Отправляем данные в Okdesk, если whom_tranfer стало 1 при создании или изменении."""
+ 
+-        
+-        device = Devices.objects.filter(device_id=obj.device_id).first()
+-        if device.contragent == None:
+-            messages.error(request, "Не возможно создать диагностику, тк у терминала не прописан КЛИЕНТ")
+-            return
+-
+         previous_obj = None
+         is_new = not obj.pk  # Проверяем, новый объект или нет
+ 
+@@ -1799,11 +1843,11 @@ class DeviceDiagnosicAdmin(admin.ModelAdmin):
+ 
+             if device:
+                 imei = device.device_imei
+-                sm_object_abon = CaObjects.objects.filter(imei=imei).filter(object_status=3).first()
++                sm_object_abon = ticket_object(obj, imei, active=True)
+ 
+                 if sm_object_abon:
+                     obj_ok_id = sm_object_abon.ok_desk_id
+-                    if obj_ok_id:
++                    if obj_ok_id and sm_object_abon.contragent_id:
+                         ok_client_id = sm_object_abon.contragent.ok_desk_id
+                         if ok_client_id:
+                             pb_title = "Приостановить объект(АТ в ремонт)"
+@@ -1831,11 +1875,11 @@ class DeviceDiagnosicAdmin(admin.ModelAdmin):
+ 
+             if device:
+                 imei = device.device_imei
+-                sm_object_abon = CaObjects.objects.filter(imei=imei).exclude(object_status=3).first()
++                sm_object_abon = ticket_object(obj, imei, active=False)
+ 
+                 if sm_object_abon:
+                     obj_ok_id = sm_object_abon.ok_desk_id
+-                    if obj_ok_id:
++                    if obj_ok_id and sm_object_abon.contragent_id:
+                         ok_client_id = sm_object_abon.contragent.ok_desk_id
+                         if ok_client_id:
+                             pb_title = "Активировать объект(АТ из ремонта)"
+diff --git a/birix/diagnostic_vehicle.py b/birix/diagnostic_vehicle.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..5ebe1ad728bdc645c0c8b1334b7d458bcb2531dc
+--- /dev/null
++++ b/birix/diagnostic_vehicle.py
+@@ -0,0 +1,156 @@
++"""Выбор ТС для новой диагностики по данным БД2."""
++from django.core.exceptions import ValidationError
++from django.db.models.functions import Length
++from django.utils import timezone
++
++from .models import CaObjects, Devices
++
++ACTIVE = 3
++MIN_SHORT_IMEI = 6
++
++
++def imei_candidates(imei):
++    """Полное значение либо весь короткий номер объекта внутри IMEI терминала."""
++    if not imei:
++        return set()
++    result = {imei}
++    if imei.isascii() and imei.isdigit():
++        # У 15-значного IMEI не более 55 вариантов. Сохраняем начальные нули.
++        for start in range(len(imei) - MIN_SHORT_IMEI + 1):
++            for end in range(start + MIN_SHORT_IMEI, len(imei) + 1):
++                result.add(imei[start:end])
++    return result
++
++
++def system_name(system):
++    return (system.mon_sys_name or '').strip() if system else ''
++
++
++class DiagnosticVehicles:
++    def __init__(self, device):
++        self.device = device
++        self.imei = (device.device_imei or '').strip()
++        matches = []
++        if self.imei:
++            matches = list(
++                CaObjects.objects.filter(imei__in=imei_candidates(self.imei))
++                .select_related('sys_mon', 'object_status', 'contragent')
++                .only('object_name', 'imei', 'sys_mon_object_id', 'sys_mon__mon_sys_name',
++                      'object_status__status', 'contragent__ca_name')
++                .order_by(Length('imei').desc(), 'object_name', 'pk')
++            )
++        # Показываем также архивные записи, даже если на абонентке только одно ТС.
++        matches.sort(key=lambda obj: obj.object_status_id != ACTIVE)
++        single = matches[0] if len(matches) == 1 else None
++        self.automatic = single is not None and single.object_status_id == ACTIVE
++        self.shared_imei = False
++        if self.automatic and single.imei != self.imei:
++            self.shared_imei = Devices.objects.filter(
++                device_imei__contains=single.imei,
++            ).exclude(pk=device.pk).exists()
++            # Шесть цифр внутри длинного номера требуют подтверждения.
++            self.automatic = not self.shared_imei and len(single.imei) > 6
++        self.allow_unknown = not any(
++            obj.imei == self.imei and obj.object_status_id == ACTIVE for obj in matches
++        )
++        # При появлении второго объекта или смене СМ старый выбор недействителен.
++        prefix = 'auto-' if self.automatic else ''
++        self.options = {}
++        for obj in matches:
++            key = f'{prefix}{obj.pk}:{obj.object_status_id}:{obj.sys_mon_id}:{obj.sys_mon_object_id}'
++            if obj.imei != self.imei:
++                key += f':{obj.imei}'
++            self.options[key] = obj
++
++    def systems(self):
++        """Для показа в форме. При сохранении берем СМ из заново найденного объекта."""
++        if not self.options:
++            return {'': 'Не определена'}
++        systems = {key: system_name(obj.sys_mon) or 'Не указана'
++                   for key, obj in self.options.items()}
++        if self.allow_unknown:
++            systems['unknown'] = 'Не определена'
++        return systems
++
++    def choices(self):
++        if not self.imei:
++            return [('', 'У терминала не указан IMEI')]
++        if not self.options:
++            return [('', 'По IMEI объекты не найдены')]
++        choices = []
++        if not self.automatic:
++            if len(self.options) > 1:
++                prompt = 'Найдено несколько объектов. Выберите ТС'
++            elif self.shared_imei:
++                prompt = 'Короткий IMEI подходит нескольким терминалам. Проверьте ТС'
++            elif next(iter(self.options.values())).object_status_id == ACTIVE:
++                prompt = 'Совпала только часть IMEI. Подтвердите ТС'
++            else:
++                prompt = 'Нет ТС на абонентке. Выберите объект вручную'
++            choices.append(('', prompt))
++        for key, obj in self.options.items():
++            status = obj.object_status.status if obj.object_status else 'Статус не указан'
++            name = obj.object_name or 'Без названия'
++            system = system_name(obj.sys_mon) or 'Система не указана'
++            client = obj.contragent.ca_name if obj.contragent else None
++            match = f'Точный IMEI {obj.imei}'
++            if obj.imei != self.imei:
++                match = f'Короткий IMEI {obj.imei}'
++            if obj.contragent_id and self.device.contragent_id and obj.contragent_id != self.device.contragent_id:
++                match += ' (другой клиент)'
++            label = ' · '.join(filter(None, (name, system, status, client, match, f'ID {obj.pk}')))
++            choices.append((key, label))
++        if self.allow_unknown:
++            choices.append(('unknown', 'Не удалось определить ТС'))
++        return choices
++
++    def snapshot(self, choice=''):
++        if not choice and self.automatic:
++            choice = next(iter(self.options))
++        obj = self.options.get(choice)
++        if not choice and self.options:
++            raise ValidationError('Выберите ТС, с которого снят терминал.')
++        if choice and obj is None and not (choice == 'unknown' and self.options and self.allow_unknown):
++            raise ValidationError('Варианты ТС изменились. Проверьте выбор и сохраните еще раз.')
++
++        data = {
++            'captured_at': timezone.now().isoformat(),
++            'imei': self.imei,
++            'device_system': system_name(self.device.sys_mon),
++            'device_system_id': self.device.sys_mon_id,
++        }
++        if obj is not None:
++            data.update(
++                object_id=obj.pk,
++                object_imei=obj.imei,
++                object_name=(obj.object_name or '').strip(),
++                system_id=obj.sys_mon_id,
++                system_name=system_name(obj.sys_mon),
++                sys_mon_object_id=obj.sys_mon_object_id,
++                status_id=obj.object_status_id,
++                selection='auto' if self.automatic else 'manual',
++            )
++        elif not self.imei:
++            data['selection'] = 'no_imei'
++        elif not self.options:
++            data['selection'] = 'no_match'
++        else:
++            data['selection'] = 'unknown'
++        return data
++
++
++def ticket_object(diagnostic, imei, *, active):
++    """Для новой диагностики заявка может относиться только к выбранному ТС."""
++    snapshot = diagnostic.vehicle_snapshot
++    if snapshot is None:
++        objects = CaObjects.objects.filter(imei=imei)
++    else:
++        if not snapshot.get('object_id') or snapshot['imei'] != (imei or '').strip():
++            return None
++        objects = CaObjects.objects.filter(
++            pk=snapshot['object_id'], imei=snapshot.get('object_imei', snapshot['imei']),
++            sys_mon_id=snapshot['system_id'], sys_mon_object_id=snapshot['sys_mon_object_id'],
++        )
++    if active:
++        return objects.filter(object_status_id=ACTIVE).first()
++    return objects.exclude(object_status_id=ACTIVE).first()
+diff --git a/birix/models.py b/birix/models.py
+index 533713e9c4fc9e6890720060d524f0f44c461e17..85d71103287d530a0856fe22d7fa857f67d10662 100644
+--- a/birix/models.py
++++ b/birix/models.py
+@@ -902,6 +902,40 @@ class DevicesCommands(models.Model):
+ 
+ 
+ class DevicesDiagnostics(models.Model):
++    # Не FK: объект может быть удален, переименован или перенесен в другую СМ.
++    # Для старых записей NULL не заполняется при редактировании.
++    vehicle_snapshot = models.JSONField(null=True, editable=False, verbose_name='ТС при диагностике')
++
++    def save(self, *args, **kwargs):
++        if self._state.adding and self.vehicle_snapshot is None:
++            from .diagnostic_vehicle import DiagnosticVehicles
++            self.vehicle_snapshot = DiagnosticVehicles(self.device).snapshot()
++        super().save(*args, **kwargs)
++
++    @property
++    def monitoring_system(self):
++        data = self.vehicle_snapshot
++        if data is not None:
++            if not data.get('object_id'):
++                return 'Не определена'
++            return data.get('system_name') or 'Не указана'
++        # У старых диагностик без снимка доступна только СМ терминала.
++        system = self.device.sys_mon
++        name = (system.mon_sys_name or '').strip() if system else ''
++        return name or 'Не указана'
++
++    @property
++    def vehicle_name(self):
++        data = self.vehicle_snapshot
++        if data is None:
++            return 'Не зафиксировано'
++        if data.get('object_id'):
++            return data.get('object_name') or f"Объект № {data['object_id']}"
++        return {
++            'no_imei': 'IMEI не указан',
++            'no_match': 'По IMEI объекты не найдены',
++            'unknown': 'Не удалось определить ТС',
++        }.get(data.get('selection'), 'Не зафиксировано')
+ 
+     class DeviceBringChoices(models.IntegerChoices):
+         from_CLIENT = 0, 'от Клиента'
+diff --git a/birix/templates/admin/birix/devicesdiagnostics/change_form.html b/birix/templates/admin/birix/devicesdiagnostics/change_form.html
+new file mode 100644
+index 0000000000000000000000000000000000000000..fde9010adaf50dfa64849ca71979c5a951fa49b2
+--- /dev/null
++++ b/birix/templates/admin/birix/devicesdiagnostics/change_form.html
+@@ -0,0 +1,48 @@
++{% extends "admin/change_form.html" %}
++
++{% block admin_change_form_document_ready %}
++{{ block.super }}
++{% if add %}
++{{ adminform.form.vehicle_systems|json_script:"diagnostic-systems" }}
++<script>
++django.jQuery(function ($) {
++    const device = document.getElementById('id_device');
++    const vehicle = document.getElementById('id_vehicle_choice');
++    const system = document.getElementById('diagnostic-system');
++    if (!device || !vehicle) return;
++
++    const url = "{% url 'admin:birix_devicesdiagnostics_vehicle_options' 0 %}";
++    let systems = JSON.parse(document.getElementById('diagnostic-systems').textContent);
++    let pending;
++    function showSystem() {
++        if (system) system.textContent = (systems && systems[vehicle.value]) || '—';
++        vehicle.required = vehicle.options.length > 1 && vehicle.options[0].value === '';
++    }
++    function refreshVehicles() {
++        if (pending) pending.abort();
++        systems = null;
++        const prompt = device.value ? 'Ищем объекты по IMEI…' : 'Сначала выберите терминал';
++        vehicle.replaceChildren(new Option(prompt, ''));
++        showSystem();
++        if (!device.value) return;
++        pending = $.getJSON(url.replace(/0\/$/, device.value + '/'))
++            .done(function (result) {
++                systems = result.systems;
++                vehicle.replaceChildren(...result.choices.map(([key, label]) => new Option(label, key)));
++                showSystem();
++            })
++            .fail(function (_, reason) {
++                if (reason !== 'abort') {
++                    vehicle.replaceChildren(new Option('Не удалось загрузить список. Повторите выбор терминала.', ''));
++                }
++            });
++    }
++    $(device).on('change', refreshVehicles);
++    $(vehicle).on('change', showSystem);
++    // При повторном показе формы сервер уже восстановил варианты и выбор.
++    if (device.value && !systems) refreshVehicles();
++    else showSystem();
++});
++</script>
++{% endif %}
++{% endblock %}
+diff --git a/birix/templates/devices_diagnostics_print.html b/birix/templates/devices_diagnostics_print.html
+index 709c0a4aa4ec4ed77285361c53a86f04e581b932..2fada75c61d3923b364ada2620b7cc5ac584b4fe 100644
+--- a/birix/templates/devices_diagnostics_print.html
++++ b/birix/templates/devices_diagnostics_print.html
+@@ -183,7 +183,7 @@
+             <tr>
+                 <td>SERIAL</td>
+                 <td>
+-                    {% if object.device and object.device.device_imei %}
++                    {% if object.device and object.device.device_serial %}
+                         {{ object.device.device_serial }}
+                     {% else %}
+                         -
+@@ -196,6 +196,11 @@
+                 <td>{{ system_name }}</td>
+                 <td></td>
+             </tr>
++            <tr>
++                <td>ТС (объект в СМ)</td>
++                <td>{{ object.vehicle_name }}</td>
++                <td></td>
++            </tr>
+             <tr>
+                 <td>Клиент</td>
+                 <td>
+diff --git a/birix/tests.py b/birix/tests.py
+index 35f0b0ddcee60741e2e9f42b6a070f4a81788e8e..d4ad1ee21c7cadb3f92ae629f554dbb68d0fdd99 100644
+--- a/birix/tests.py
++++ b/birix/tests.py
+@@ -1,10 +1,12 @@
+ from unittest.mock import patch
+ 
+ from django.contrib.auth.models import User
++from django.core.exceptions import ValidationError
+ from django.test import RequestFactory, SimpleTestCase
+ from django.urls import reverse
+ 
+-from .models import AuthUser, Devices, DevicesDiagnostics, MonitoringSystem
++from .diagnostic_vehicle import DiagnosticVehicles, imei_candidates, ticket_object
++from .models import AuthUser, CaObjects, Devices, DevicesDiagnostics, MonitoringSystem, ObjectStatuses
+ from .views import print_diagnostic
+ 
+ 
+@@ -32,3 +34,166 @@ class PrintDiagnosticTests(SimpleTestCase):
+                     f'<tr><td>Система мониторинга</td><td>{expected}</td><td></td></tr>',
+                     count=1, html=True,
+                 )
++
++
++class DiagnosticVehiclesTests(SimpleTestCase):
++    def setUp(self):
++        self.device = Devices(device_imei='0012345', device_serial='123',
++                              sys_mon=MonitoringSystem(pk=1, mon_sys_name='Scout'))
++        self.active = CaObjects(pk=10, object_name='ГАЗ А111АА', imei='0012345',
++                                sys_mon=MonitoringSystem(pk=2, mon_sys_name='Fort'),
++                                object_status=ObjectStatuses(pk=3, status='На абонентке'))
++        self.paused = CaObjects(pk=11, object_name='УАЗ', imei='0012345', sys_mon=self.device.sys_mon,
++                                object_status=ObjectStatuses(pk=5, status='Приостановлен'))
++
++    def candidates(self, *objects):
++        with patch.object(CaObjects.objects, 'filter') as query:
++            query.return_value.select_related.return_value.only.return_value.order_by.return_value = objects
++            vehicles = DiagnosticVehicles(self.device)
++            query.assert_called_once_with(imei__in=imei_candidates(self.device.device_imei))
++            return vehicles
++
++    def test_single_active_and_repeat_print(self):
++        candidates = self.candidates(self.active)
++        self.assertTrue(candidates.automatic)
++        diagnostic = DevicesDiagnostics(
++            device=self.device, programmer=AuthUser(last_name='Иванов'), brought=0,
++            vehicle_snapshot=candidates.snapshot(),
++        )
++        self.assertEqual(diagnostic.vehicle_snapshot['object_id'], self.active.pk)
++        self.assertEqual(diagnostic.vehicle_snapshot['device_system'], 'Scout')
++        self.active.object_name = 'Переименован'
++        self.active.sys_mon.mon_sys_name = 'Другая система'
++        self.device.device_imei = None
++        request = RequestFactory().get(reverse('print_diagnostic', args=[1]))
++        request.user = User(is_staff=True)
++        with patch('birix.views.get_object_or_404', return_value=diagnostic):
++            response = print_diagnostic(request, diagnostic_id=1)
++        self.assertContains(response, 'ГАЗ А111АА')
++        self.assertContains(
++            response, '<tr><td>Система мониторинга</td><td>Fort</td><td></td></tr>',
++            count=1, html=True,
++        )
++        for text in ('Переименован', 'Другая система', 'Scout', 'Система ТС', 'Система терминала'):
++            self.assertNotContains(response, text)
++
++    def test_active_and_inactive_both_require_choice(self):
++        old_key = next(iter(self.candidates(self.active).options))
++        vehicles = self.candidates(self.paused, self.active)
++        self.assertEqual(list(vehicles.options.values()), [self.active, self.paused])
++        self.assertEqual(vehicles.choices()[0][0], '')
++        for key in ('', 'unknown', '999', old_key):
++            with self.subTest(key=key), self.assertRaises(ValidationError):
++                vehicles.snapshot(key)
++        for key, obj in vehicles.options.items():
++            snap = vehicles.snapshot(key)
++            self.assertEqual(snap['selection'], 'manual')
++            self.assertEqual(snap['object_id'], obj.pk)
++            self.assertEqual(snap['system_id'], obj.sys_mon_id)
++            self.assertEqual(snap['system_name'], vehicles.systems()[key])
++            self.assertEqual(DevicesDiagnostics(vehicle_snapshot=snap).monitoring_system,
++                             obj.sys_mon.mon_sys_name)
++
++    def test_multiple_active_and_stale_system(self):
++        self.paused.object_status = self.active.object_status
++        choices = self.candidates(self.active, self.paused)
++        self.assertFalse(choices.automatic)
++        with self.assertRaises(ValidationError):
++            choices.snapshot()
++        selected = next(iter(choices.options))
++        self.active.sys_mon = self.device.sys_mon
++        with self.assertRaises(ValidationError):
++            self.candidates(self.active, self.paused).snapshot(selected)
++
++    def test_only_inactive_even_one_requires_manual_choice(self):
++        candidates = self.candidates(self.paused)
++        with self.assertRaises(ValidationError):
++            candidates.snapshot()
++        key = next(iter(candidates.options))
++        self.assertEqual(candidates.snapshot(key)['selection'], 'manual')
++        unknown = candidates.snapshot('unknown')
++        self.assertEqual(unknown['selection'], 'unknown')
++        self.assertEqual(DevicesDiagnostics(vehicle_snapshot=unknown).monitoring_system, 'Не определена')
++
++    def test_legacy_no_match_and_missing_system_are_distinct(self):
++        legacy = DevicesDiagnostics(device=self.device)
++        self.assertEqual(legacy.vehicle_name, 'Не зафиксировано')
++        self.assertEqual(legacy.monitoring_system, 'Scout')
++        missing = self.candidates().snapshot()
++        self.assertEqual(missing['selection'], 'no_match')
++        self.assertEqual(DevicesDiagnostics(vehicle_snapshot=missing).monitoring_system, 'Не определена')
++        self.active.sys_mon = None
++        vehicles = self.candidates(self.active)
++        self.assertEqual(list(vehicles.systems().values()), ['Не указана'])
++        self.assertEqual(DevicesDiagnostics(vehicle_snapshot=vehicles.snapshot()).monitoring_system,
++                         'Не указана')
++        self.device.device_imei = '  '
++        self.assertEqual(DiagnosticVehicles(self.device).snapshot()['selection'], 'no_imei')
++
++    def test_numeric_substrings_preserve_leading_zeros(self):
++        codes = imei_candidates('456700123458901')
++        self.assertTrue({'456700', '001234', '3458901', '23458901', '456700123458901'} <= codes)
++        self.assertFalse({'00123', '123456', '456700999999999', '001-234', ''} & codes)
++        self.assertEqual(imei_candidates('00123'), {'00123'})
++        self.assertEqual(imei_candidates('x123456'), {'x123456'})
++
++    def test_six_digit_exact_match(self):
++        self.active.imei = self.device.device_imei = '001234'
++        self.assertEqual(self.candidates(self.active).snapshot()['selection'], 'auto')
++
++    @patch.object(Devices.objects, 'filter')
++    def test_six_digit_fragment_requires_confirmation(self, filter_devices):
++        self.active.imei = '001234'
++        filter_devices.return_value.exclude.return_value.exists.return_value = False
++        candidates = self.candidates(self.active)
++        self.assertFalse(candidates.automatic)
++        with self.assertRaises(ValidationError):
++            candidates.snapshot()
++        key, label = candidates.choices()[1]
++        self.assertIn('Короткий IMEI 001234', label)
++        self.assertEqual(candidates.snapshot(key)['selection'], 'manual')
++        self.assertEqual(candidates.snapshot('unknown')['selection'], 'unknown')
++
++    @patch.object(Devices.objects, 'filter')
++    def test_short_match_and_collision(self, filter_devices):
++        self.device.device_imei = '345600123456789'
++        other_devices = filter_devices.return_value.exclude.return_value
++        other_devices.exists.return_value = False
++        candidates = self.candidates(self.active)
++        filter_devices.assert_called_once_with(device_imei__contains=self.active.imei)
++        key = next(iter(candidates.options))
++        self.assertEqual(candidates.snapshot()['object_imei'], self.active.imei)
++        other_devices.exists.return_value = True
++        conflicted = self.candidates(self.active)
++        self.assertFalse(conflicted.automatic)
++        for value in ('', key):
++            with self.assertRaises(ValidationError):
++                conflicted.snapshot(value)
++        confirmed = conflicted.snapshot(next(iter(conflicted.options)))
++        self.assertEqual(confirmed['selection'], 'manual')
++
++    def test_exact_and_short_active_require_choice(self):
++        self.device.device_imei = self.active.imei = '345600123456789'
++        short = CaObjects(pk=12, imei='0012345', object_name='КамАЗ', object_status=self.active.object_status)
++        candidates = self.candidates(self.active, short)
++        with self.assertRaises(ValidationError):
++            candidates.snapshot()
++        self.assertEqual(len(candidates.options), 2)
++        key = candidates.choices()[2][0]
++        self.assertEqual(candidates.snapshot(key)['object_id'], 12)
++        short.imei = '00123456'
++        with self.assertRaises(ValidationError):
++            self.candidates(self.active, short).snapshot(key)
++
++    def test_ticket_uses_saved_object_imei_and_supports_old_snapshot(self):
++        snap = self.candidates(self.active).snapshot()
++        diagnostic = DevicesDiagnostics(vehicle_snapshot=snap)
++        for value in ('012345', None):
++            if value:
++                snap['object_imei'] = value
++            else:
++                snap.pop('object_imei')
++            with patch.object(CaObjects.objects, 'filter') as query:
++                ticket_object(diagnostic, self.device.device_imei, active=True)
++                self.assertEqual(query.call_args.kwargs['imei'], value or self.device.device_imei)
++                self.assertEqual(query.call_args.kwargs['pk'], self.active.pk)
+diff --git a/birix/views.py b/birix/views.py
+index 36c4d225fea7fe02e15d6e9f63ff0fa24aad3ed1..97d060e47a83effa16a607f001a3543bce979148 100644
+--- a/birix/views.py
++++ b/birix/views.py
+@@ -572,17 +572,17 @@ def print_diagnostic(request, diagnostic_id):
+         return render(request, '403.html', status=403)
+     
+     # Подготовка данных для таблицы
+-    system = obj.device.sys_mon
+-    system_name = (system.mon_sys_name or '').strip() if system else ''
+-    system_name = system_name or 'Не указана'
++    system_name = obj.monitoring_system
+     diagnostic_data = []
+     
+     # Основная информация
+     diagnostic_data.append(('Основная информация', '', ''))
+     diagnostic_data.append(('Терминал', str(obj.device), ''))
+     diagnostic_data.append(('Серийный номер', obj.device.device_serial if obj.device else '-', ''))
+-    diagnostic_data.append(('IMEI', obj.device.device_imei if obj.device and obj.device.device_imei else '-', ''))
++    imei = obj.vehicle_snapshot['imei'] if obj.vehicle_snapshot is not None else obj.device.device_imei
++    diagnostic_data.append(('IMEI', imei or '-', ''))
+     diagnostic_data.append(('Система мониторинга', system_name, ''))
++    diagnostic_data.append(('ТС (объект в СМ)', obj.vehicle_name, ''))
+     diagnostic_data.append(('Клиент', obj.device.contragent.ca_name if obj.device and obj.device.contragent else '-', ''))
+     diagnostic_data.append(('Программист', str(obj.programmer.last_name), ''))
+     diagnostic_data.append(('Принесён', obj.get_brought_display(), ''))
+diff --git a/sql/diagnostic_vehicle.sql b/sql/diagnostic_vehicle.sql
+new file mode 100644
+index 0000000000000000000000000000000000000000..4bfeb5bdee40a974dbf8890a6d00d8bbe89db035
+--- /dev/null
++++ b/sql/diagnostic_vehicle.sql
+@@ -0,0 +1,17 @@
++-- БД2, MySQL 8. Выполнить до обновления кода ЦМС.
++-- NULL означает, что при создании диагностики сведения о ТС не сохранялись.
++-- Повторный запуск оставляет существующие данные без изменений.
++SET @diagnostic_ddl = IF(
++    EXISTS (
++        SELECT 1 FROM information_schema.columns
++        WHERE table_schema = 'suntel' AND table_name = 'devices_diagnostics'
++          AND column_name = 'vehicle_snapshot'
++    ),
++    'SELECT ''vehicle_snapshot already exists'' AS result',
++    'ALTER TABLE `suntel`.`devices_diagnostics` ADD COLUMN `vehicle_snapshot` JSON NULL, ALGORITHM=INSTANT'
++);
++PREPARE diagnostic_stmt FROM @diagnostic_ddl;
++EXECUTE diagnostic_stmt;
++DEALLOCATE PREPARE diagnostic_stmt;
++
++SHOW COLUMNS FROM `suntel`.`devices_diagnostics` LIKE 'vehicle_snapshot';

@@ -2,6 +2,9 @@ from django.contrib import admin
 from django.contrib import messages
 from birix.sendmail import sendmailclient, sendmailmanager
 from birix.models import *
+from birix.diagnostic_vehicle import DiagnosticVehicles, ticket_object
+from django.core.exceptions import PermissionDenied
+from django.shortcuts import get_object_or_404
 from django.http import HttpResponse, HttpResponseRedirect, JsonResponse
 from django.contrib.auth.mixins import LoginRequiredMixin
 import openpyxl
@@ -1591,30 +1594,78 @@ class SensorVendorAdmin(admin.ModelAdmin):
     date_hierarchy = 'transfer_date'"""
 
 class DeviceDiagnosticForm(forms.ModelForm):
+    vehicle_systems = None
+    vehicle_choice = forms.CharField(
+        label='ТС, с которого снят блок', required=False,
+        widget=forms.Select(
+            attrs={'style': 'max-width: 100%'},
+            choices=[('', 'Сначала выберите терминал')],
+        ),
+    )
+
     class Meta:
         model = DevicesDiagnostics
         fields = '__all__'
-    
-    def init(self, *args, **kwargs):
-        super().init(*args, **kwargs)
-        # Группировка полей для лучшего отображения
-        for field_name in self.fields:
-            if field_name.endswith('_comment'):
-                self.fields[field_name].widget.attrs.update({
-                    'style': 'width: 250px; margin-left: 10px; vertical-align: middle;'
-                })
-            elif field_name.endswith('_check'):
-                self.fields[field_name].widget.attrs.update({
-                    'style': 'vertical-align: middle; margin-right: 5px;'
-                })
+
+    def clean(self):
+        data = super().clean()
+        device = data.get('device')
+        if not device:
+            return data
+        if device.contragent_id is None and (self.instance._state.adding or 'device' in self.changed_data):
+            self.add_error('device', 'В карточке терминала не указан клиент.')
+        if not self.instance._state.adding:
+            return data
+        # Всегда проверяем IMEI, набор объектов и статус заново при POST.
+        vehicles = DiagnosticVehicles(device)
+        self.fields['vehicle_choice'].widget.choices = vehicles.choices()
+        self.vehicle_systems = vehicles.systems()
+        try:
+            self.instance.vehicle_snapshot = vehicles.snapshot(data.get('vehicle_choice', ''))
+        except ValidationError as error:
+            self.add_error('vehicle_choice', error)
+        return data
 
 
 class DeviceDiagnosicAdmin(admin.ModelAdmin):
     form = DeviceDiagnosticForm
+    list_select_related = ('device__contragent', 'device__sys_mon', 'programmer')
+
+    def get_urls(self):
+        return [
+            path('vehicle-options/<int:device_id>/', self.admin_site.admin_view(self.vehicle_options),
+                 name='birix_devicesdiagnostics_vehicle_options'),
+        ] + super().get_urls()
+
+    def vehicle_options(self, request, device_id):
+        terminals = self.admin_site._registry[Devices]
+        if not self.has_add_permission(request) or not terminals.has_view_permission(request):
+            raise PermissionDenied
+        device = get_object_or_404(terminals.get_queryset(request), pk=device_id)
+        vehicles = DiagnosticVehicles(device)
+        return JsonResponse({'choices': vehicles.choices(), 'systems': vehicles.systems()})
+
+    def get_readonly_fields(self, request, obj=None):
+        fields = ('get_imei', 'get_monitoring_system', 'get_vehicle', 'print_button')
+        if obj and obj.vehicle_snapshot is not None:
+            return fields + ('device',)
+        return fields
+
+    @admin.display(description='Система мониторинга')
+    def get_monitoring_system(self, obj):
+        if not obj or not obj.pk:
+            return format_html('<span id="diagnostic-system" aria-live="polite">{}</span>', '—')
+        return obj.monitoring_system
+
+    @admin.display(description='ТС (объект в СМ)')
+    def get_vehicle(self, obj):
+        return obj.vehicle_name
     
     list_display = (
         "device",
         "get_imei",
+        "get_monitoring_system",
+        "get_vehicle",
         "get_klient",
         "programmer",
         "print_button",
@@ -1643,6 +1694,9 @@ class DeviceDiagnosicAdmin(admin.ModelAdmin):
         ('Основная информация', {
             'fields': (
                 'device',
+                ('get_imei', 'get_monitoring_system'),
+                'get_vehicle',
+                'print_button',
                 'programmer',
                 'brought',
                 'whom_tranfer',
@@ -1687,6 +1741,8 @@ class DeviceDiagnosicAdmin(admin.ModelAdmin):
         ('Основная информация', {
             'fields': (
                 'device',
+                'vehicle_choice',
+                'get_monitoring_system',
                 'programmer',
                 'brought',
                 'whom_tranfer',
@@ -1726,14 +1782,6 @@ class DeviceDiagnosicAdmin(admin.ModelAdmin):
         }),
         )
 
-    def change_view(self, request, object_id, form_url='', extra_context=None):
-        """Добавляем кнопку печати в контекст"""
-        extra_context = extra_context or {}
-        obj = self.get_object(request, object_id)
-        if obj:
-            extra_context['print_url'] = reverse('print_diagnostic', args=[object_id])
-        return super().change_view(request, object_id, form_url, extra_context)
-
     def get_fieldsets(self, request, obj=None):
         if not obj:
             return self.add_fieldsets
@@ -1770,18 +1818,14 @@ class DeviceDiagnosicAdmin(admin.ModelAdmin):
     get_klient.short_description = 'Клиент'
 
     def get_imei(self, obj):
+        if obj.vehicle_snapshot is not None:
+            return obj.vehicle_snapshot.get('imei') or '—'
         return obj.device.device_imei
 
     get_imei.short_description = 'IMEI'
 
     def save_model(self, request, obj, form, change):
         """Отправляем данные в Okdesk, если whom_tranfer стало 1 при создании или изменении."""
-
-        
-        device = Devices.objects.filter(device_id=obj.device_id).first()
-        if device.contragent == None:
-            messages.error(request, "Не возможно создать диагностику, тк у терминала не прописан КЛИЕНТ")
-            return
 
         previous_obj = None
         is_new = not obj.pk  # Проверяем, новый объект или нет
@@ -1799,11 +1843,11 @@ class DeviceDiagnosicAdmin(admin.ModelAdmin):
 
             if device:
                 imei = device.device_imei
-                sm_object_abon = CaObjects.objects.filter(imei=imei).filter(object_status=3).first()
+                sm_object_abon = ticket_object(obj, imei, active=True)
 
                 if sm_object_abon:
                     obj_ok_id = sm_object_abon.ok_desk_id
-                    if obj_ok_id:
+                    if obj_ok_id and sm_object_abon.contragent_id:
                         ok_client_id = sm_object_abon.contragent.ok_desk_id
                         if ok_client_id:
                             pb_title = "Приостановить объект(АТ в ремонт)"
@@ -1831,11 +1875,11 @@ class DeviceDiagnosicAdmin(admin.ModelAdmin):
 
             if device:
                 imei = device.device_imei
-                sm_object_abon = CaObjects.objects.filter(imei=imei).exclude(object_status=3).first()
+                sm_object_abon = ticket_object(obj, imei, active=False)
 
                 if sm_object_abon:
                     obj_ok_id = sm_object_abon.ok_desk_id
-                    if obj_ok_id:
+                    if obj_ok_id and sm_object_abon.contragent_id:
                         ok_client_id = sm_object_abon.contragent.ok_desk_id
                         if ok_client_id:
                             pb_title = "Активировать объект(АТ из ремонта)"

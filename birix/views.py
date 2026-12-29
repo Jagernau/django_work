@@ -572,17 +572,17 @@ def print_diagnostic(request, diagnostic_id):
         return render(request, '403.html', status=403)
     
     # Подготовка данных для таблицы
-    system = obj.device.sys_mon
-    system_name = (system.mon_sys_name or '').strip() if system else ''
-    system_name = system_name or 'Не указана'
+    system_name = obj.monitoring_system
     diagnostic_data = []
     
     # Основная информация
     diagnostic_data.append(('Основная информация', '', ''))
     diagnostic_data.append(('Терминал', str(obj.device), ''))
     diagnostic_data.append(('Серийный номер', obj.device.device_serial if obj.device else '-', ''))
-    diagnostic_data.append(('IMEI', obj.device.device_imei if obj.device and obj.device.device_imei else '-', ''))
+    imei = obj.vehicle_snapshot['imei'] if obj.vehicle_snapshot is not None else obj.device.device_imei
+    diagnostic_data.append(('IMEI', imei or '-', ''))
     diagnostic_data.append(('Система мониторинга', system_name, ''))
+    diagnostic_data.append(('ТС (объект в СМ)', obj.vehicle_name, ''))
     diagnostic_data.append(('Клиент', obj.device.contragent.ca_name if obj.device and obj.device.contragent else '-', ''))
     diagnostic_data.append(('Программист', str(obj.programmer.last_name), ''))
     diagnostic_data.append(('Принесён', obj.get_brought_display(), ''))

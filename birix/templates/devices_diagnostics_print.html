@@ -183,7 +183,7 @@
             <tr>
                 <td>SERIAL</td>
                 <td>
-                    {% if object.device and object.device.device_imei %}
+                    {% if object.device and object.device.device_serial %}
                         {{ object.device.device_serial }}
                     {% else %}
                         -
@@ -194,6 +194,11 @@
             <tr>
                 <td>Система мониторинга</td>
                 <td>{{ system_name }}</td>
+                <td></td>
+            </tr>
+            <tr>
+                <td>ТС (объект в СМ)</td>
+                <td>{{ object.vehicle_name }}</td>
                 <td></td>
             </tr>
             <tr>
